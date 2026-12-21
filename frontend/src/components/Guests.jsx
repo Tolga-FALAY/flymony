@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { api } from '../api';
 import store from '../store';
-import { copyImageToClipboard } from '../utils/chordUtils';
+import { copyImageToClipboard, getUploadsUrl } from '../utils/chordUtils';
 
 const cleanPhoneNumberForWhatsapp = (phone) => {
   if (!phone) return '';
@@ -86,6 +86,88 @@ export default function Guests() {
   const [noteModalGuest, setNoteModalGuest] = useState(null);
   const [showTRCity, setShowTRCity] = useState(false);
   const [copiedPhotoKey, setCopiedPhotoKey] = useState(null);
+  const [listRelatedMenu, setListRelatedMenu] = useState(null); // { guestId, x, y }
+  const listLongPressTimerRef = useRef(null);
+  const listLongPressPosRef = useRef(null);
+  const listLongPressTriggeredRef = useRef(false);
+
+  useEffect(() => {
+    return () => {
+      if (listLongPressTimerRef.current) clearTimeout(listLongPressTimerRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!listRelatedMenu) return;
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape' || e.key === 'Esc') {
+        e.preventDefault();
+        setListRelatedMenu(null);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [listRelatedMenu]);
+
+  const openListRelatedMenuAt = (guest, clientX, clientY) => {
+    if (!guest) return;
+    const menuWidth = 300;
+    const directIds = (guest.RelatedGuestIDs || []).map(Number);
+    const directSet = new Set(directIds);
+    const indirectSet = new Set();
+    directIds.forEach(dId => {
+      const dg = guests.find(item => Number(item.GuestID) === dId);
+      if (dg && dg.RelatedGuestIDs) {
+        dg.RelatedGuestIDs.forEach(indId => {
+          const n = Number(indId);
+          if (n !== Number(guest.GuestID) && !directSet.has(n)) {
+            indirectSet.add(n);
+          }
+        });
+      }
+    });
+    const totalCount = directIds.length + indirectSet.size;
+    const estimatedHeight = Math.min(window.innerHeight - 24, 110 + totalCount * 36);
+    const x = Math.min(Math.max(8, clientX), Math.max(8, window.innerWidth - menuWidth - 12));
+    const y = Math.min(Math.max(12, clientY), Math.max(12, window.innerHeight - estimatedHeight - 12));
+    setListRelatedMenu({ guestId: Number(guest.GuestID), x, y });
+  };
+
+  const handleListGuestContextMenu = (e, guest) => {
+    e.preventDefault();
+    e.stopPropagation();
+    openListRelatedMenuAt(guest, e.clientX, e.clientY);
+  };
+
+  const handleListGuestTouchStart = (e, guest) => {
+    if (!e.touches || e.touches.length !== 1) return;
+    const touch = e.touches[0];
+    listLongPressPosRef.current = { x: touch.clientX, y: touch.clientY };
+    listLongPressTriggeredRef.current = false;
+    if (listLongPressTimerRef.current) clearTimeout(listLongPressTimerRef.current);
+    listLongPressTimerRef.current = setTimeout(() => {
+      listLongPressTriggeredRef.current = true;
+      openListRelatedMenuAt(guest, touch.clientX, touch.clientY);
+    }, 450);
+  };
+
+  const handleListGuestTouchMove = (e) => {
+    if (!listLongPressTimerRef.current || !listLongPressPosRef.current || !e.touches || !e.touches[0]) return;
+    const touch = e.touches[0];
+    const dx = Math.abs(touch.clientX - listLongPressPosRef.current.x);
+    const dy = Math.abs(touch.clientY - listLongPressPosRef.current.y);
+    if (dx > 10 || dy > 10) {
+      clearTimeout(listLongPressTimerRef.current);
+      listLongPressTimerRef.current = null;
+    }
+  };
+
+  const handleListGuestTouchEnd = () => {
+    if (listLongPressTimerRef.current) {
+      clearTimeout(listLongPressTimerRef.current);
+      listLongPressTimerRef.current = null;
+    }
+  };
 
   const handleCopyPhoto = async (photoSrc, key = 'photo') => {
     const ok = await copyImageToClipboard(photoSrc);
@@ -1180,12 +1262,30 @@ export default function Guests() {
           </thead>
           <tbody>
             {filteredGuests.map(guest => (
-              <tr key={guest.GuestID}>
-                <td data-label="MISAFIR" className="td-guest-profile" style={{ paddingLeft: '4px', paddingRight: '4px' }}>
+              <tr
+                key={guest.GuestID}
+                onContextMenu={(e) => handleListGuestContextMenu(e, guest)}
+              >
+                <td
+                  data-label="MISAFIR"
+                  className="td-guest-profile"
+                  style={{
+                    paddingLeft: '4px',
+                    paddingRight: '4px',
+                    userSelect: 'none',
+                    WebkitUserSelect: 'none',
+                    WebkitTouchCallout: 'none'
+                  }}
+                  onTouchStart={(e) => handleListGuestTouchStart(e, guest)}
+                  onTouchMove={handleListGuestTouchMove}
+                  onTouchEnd={handleListGuestTouchEnd}
+                  onTouchCancel={handleListGuestTouchEnd}
+                >
                   <div className="guest-profile-content">
                     <div 
                       className="guest-avatar-wrapper"
                       style={guest.ProfilePicture ? { cursor: 'pointer' } : {}}
+                      onTouchStart={(e) => e.stopPropagation()}
                       onClick={() => {
                         if (guest.ProfilePicture) {
                           setFullscreenImage(guest.ProfilePicture);
@@ -1202,8 +1302,15 @@ export default function Guests() {
                     </div>
                      <span 
                        className="guest-name-text"
-                       onClick={() => openModal(guest)}
+                       onClick={() => {
+                         if (listLongPressTriggeredRef.current) {
+                           listLongPressTriggeredRef.current = false;
+                           return;
+                         }
+                         openModal(guest);
+                       }}
                        style={{ cursor: 'pointer', textDecoration: 'none' }}
+                       title="Kaydı açmak için tıklayın • İlişkili misafirleri görmek için sağ tıklayın veya uzun basın"
                        onMouseEnter={(e) => e.currentTarget.style.textDecoration = 'underline'}
                        onMouseLeave={(e) => e.currentTarget.style.textDecoration = 'none'}
                      >
@@ -2300,6 +2407,214 @@ export default function Guests() {
         </div>,
         document.body
       )}
+
+      {/* Guests List Related Guests Context Menu */}
+      {listRelatedMenu && (() => {
+        const sourceGuest = guests.find(g => Number(g.GuestID) === Number(listRelatedMenu.guestId));
+        if (!sourceGuest) return null;
+
+        const relatedIds = (sourceGuest.RelatedGuestIDs || []).map(Number);
+        const relatedIdSet = new Set(relatedIds);
+        const relatedGuests = relatedIds
+          .map(id => guests.find(g => Number(g.GuestID) === id))
+          .filter(Boolean)
+          .sort((a, b) =>
+            (a.FullName || '').toLocaleLowerCase('tr-TR')
+              .localeCompare((b.FullName || '').toLocaleLowerCase('tr-TR'), 'tr')
+          );
+
+        const indirectIdSet = new Set();
+        relatedGuests.forEach(dg => {
+          (dg.RelatedGuestIDs || []).forEach(indId => {
+            const n = Number(indId);
+            if (n !== Number(sourceGuest.GuestID) && !relatedIdSet.has(n)) {
+              indirectIdSet.add(n);
+            }
+          });
+        });
+        const indirectGuests = Array.from(indirectIdSet)
+          .map(id => guests.find(g => Number(g.GuestID) === id))
+          .filter(Boolean)
+          .sort((a, b) =>
+            (a.FullName || '').toLocaleLowerCase('tr-TR')
+              .localeCompare((b.FullName || '').toLocaleLowerCase('tr-TR'), 'tr')
+          );
+
+        const totalRelatedCount = relatedGuests.length + indirectGuests.length;
+
+        const renderListRelatedRow = (rg) => {
+          const relPicUrl = rg.ProfilePicture ? getUploadsUrl(rg.ProfilePicture) : null;
+          return (
+            <div
+              key={rg.GuestID}
+              onClick={() => {
+                setListRelatedMenu(null);
+                openModal(rg);
+              }}
+              className="listbox-item"
+              style={{
+                padding: '0.36rem 0.55rem',
+                fontSize: '0.86rem',
+                flexShrink: 0
+              }}
+              title={`${rg.FullName} kaydına git`}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flex: 1, minWidth: 0 }}>
+                {relPicUrl ? (
+                  <img
+                    src={relPicUrl}
+                    alt={rg.FullName}
+                    style={{
+                      width: '24px',
+                      height: '24px',
+                      borderRadius: '50%',
+                      objectFit: 'cover',
+                      flexShrink: 0,
+                      border: '1px solid var(--border-strong)'
+                    }}
+                  />
+                ) : (
+                  <span
+                    style={{
+                      width: '24px',
+                      height: '24px',
+                      borderRadius: '50%',
+                      background: '#e2e8f0',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      fontSize: '0.68rem',
+                      flexShrink: 0
+                    }}
+                  >
+                    👤
+                  </span>
+                )}
+                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {rg.FullName}
+                </span>
+              </div>
+              <span style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--primary)', flexShrink: 0 }}>
+                ↗
+              </span>
+            </div>
+          );
+        };
+
+        return createPortal(
+          <div
+            style={{
+              position: 'fixed',
+              inset: 0,
+              zIndex: 2450
+            }}
+            onClick={() => setListRelatedMenu(null)}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              setListRelatedMenu(null);
+            }}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              onContextMenu={(e) => e.stopPropagation()}
+              style={{
+                position: 'fixed',
+                top: `${listRelatedMenu.y}px`,
+                left: `${listRelatedMenu.x}px`,
+                width: '300px',
+                maxHeight: `calc(100vh - ${Math.max(24, listRelatedMenu.y + 12)}px)`,
+                background: 'var(--surface, #ffffff)',
+                border: '1px solid var(--border-strong, #cbd5e1)',
+                borderRadius: '12px',
+                boxShadow: '0 14px 36px -8px rgba(15, 39, 66, 0.28), 0 4px 12px rgba(15, 39, 66, 0.12)',
+                display: 'flex',
+                flexDirection: 'column',
+                overflow: 'hidden',
+                animation: 'fadeIn 0.12s ease-out'
+              }}
+            >
+              {/* Header */}
+              <div
+                style={{
+                  padding: '0.55rem 0.75rem',
+                  borderBottom: '1px solid var(--border)',
+                  background: 'var(--surface-muted, #f4f8fd)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: '0.5rem',
+                  flexShrink: 0
+                }}
+              >
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--primary-strong)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                    🔗 {sourceGuest.FullName}
+                  </div>
+                  <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+                    İlişkili Misafirler ({relatedGuests.length}{indirectGuests.length > 0 ? ` + ${indirectGuests.length} dolaylı` : ''})
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setListRelatedMenu(null)}
+                  title="Kapat"
+                  style={{
+                    width: '24px',
+                    height: '24px',
+                    borderRadius: '50%',
+                    border: '1px solid var(--border)',
+                    background: 'var(--surface)',
+                    color: 'var(--text-muted)',
+                    cursor: 'pointer',
+                    fontSize: '1rem',
+                    lineHeight: 1,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    flexShrink: 0
+                  }}
+                >
+                  &times;
+                </button>
+              </div>
+
+              {/* List */}
+              <div style={{ overflowY: 'auto', WebkitOverflowScrolling: 'touch', minHeight: 0, padding: '0.35rem', display: 'flex', flexDirection: 'column', gap: '0.18rem', flex: 1 }}>
+                {totalRelatedCount > 0 ? (
+                  <>
+                    {relatedGuests.map(renderListRelatedRow)}
+                    {indirectGuests.length > 0 && (
+                      <>
+                        <div
+                          style={{
+                            fontSize: '0.7rem',
+                            fontWeight: 700,
+                            textTransform: 'uppercase',
+                            letterSpacing: '0.04em',
+                            color: 'var(--text-muted)',
+                            padding: '0.45rem 0.5rem 0.2rem',
+                            marginTop: relatedGuests.length > 0 ? '0.25rem' : 0,
+                            borderTop: relatedGuests.length > 0 ? '1px dashed var(--border-strong)' : 'none',
+                            flexShrink: 0
+                          }}
+                        >
+                          Bağlantılı / Dolaylı İlişkiler ({indirectGuests.length})
+                        </div>
+                        {indirectGuests.map(renderListRelatedRow)}
+                      </>
+                    )}
+                  </>
+                ) : (
+                  <div style={{ padding: '0.9rem 0.6rem', textAlign: 'center', fontSize: '0.82rem', color: 'var(--text-muted)' }}>
+                    Bu misafirin kayıtlı ilişkili misafiri bulunmuyor.
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>,
+          document.body
+        );
+      })()}
     </div>
   );
 }
