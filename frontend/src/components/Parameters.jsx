@@ -61,11 +61,13 @@ const COLOR_PRESETS = [
 ];
 
 export default function Parameters() {
-  const [subTab, setSubTab] = useState('statuses'); // 'statuses', 'venues', 'cities', 'languages', 'songGenres', 'songCategories', 'songEmotions'
+  const [subTab, setSubTab] = useState('statuses'); // 'statuses', 'venues', 'cities', 'languages', 'schools', 'departments', 'songGenres', 'songCategories', 'songEmotions'
   const [statuses, setStatuses] = useState([]);
   const [venues, setVenues] = useState([]);
   const [cities, setCities] = useState([]);
   const [languages, setLanguages] = useState([]);
+  const [schools, setSchools] = useState([]);
+  const [departments, setDepartments] = useState([]);
   const [songGenres, setSongGenres] = useState([]);
   const [songCategories, setSongCategories] = useState([]);
   const [songEmotions, setSongEmotions] = useState([]);
@@ -73,8 +75,8 @@ export default function Parameters() {
   const [contactVenue, setContactVenue] = useState(null);
   const [noteModalVenue, setNoteModalVenue] = useState(null);
 
-  // Simple param modal state (shared by genres, categories, emotions)
-  const [simpleParamModal, setSimpleParamModal] = useState(null); // { type: 'genre'|'category'|'emotion', editing: item|null, value: '' }
+  // Simple param modal state (shared by genres, categories, emotions, schools, departments)
+  const [simpleParamModal, setSimpleParamModal] = useState(null); // { type: 'genre'|'category'|'emotion'|'school'|'department', editing: item|null, value: '' }
 
   const [isStatusModalOpen, setIsStatusModalOpen] = useState(false);
   const [editingStatus, setEditingStatus] = useState(null);
@@ -107,6 +109,8 @@ export default function Parameters() {
       setVenues([...store.venues]);
       setCities([...store.cities]);
       setLanguages([...store.languages]);
+      setSchools([...store.schools]);
+      setDepartments([...store.departments]);
       setSongGenres([...store.songGenres]);
       setSongCategories([...store.songCategories]);
       setSongEmotions([...store.songEmotions]);
@@ -412,9 +416,13 @@ export default function Parameters() {
     };
   };
 
-  // ── Simple Param (Genre/Category/Emotion) handlers ──────────────────────────
+  // ── Simple Param (Genre/Category/Emotion/School/Department) handlers ────────
   const openSimpleParam = (type, item = null) => {
-    const nameField = type === 'genre' ? 'GenreName' : type === 'category' ? 'CategoryName' : 'EmotionName';
+    const nameField =
+      type === 'genre' ? 'GenreName' :
+      type === 'category' ? 'CategoryName' :
+      type === 'emotion' ? 'EmotionName' :
+      type === 'school' ? 'SchoolName' : 'DepartmentName';
     setSimpleParamModal({ type, editing: item, value: item ? item[nameField] : '' });
   };
   const closeSimpleParam = () => setSimpleParamModal(null);
@@ -442,7 +450,7 @@ export default function Parameters() {
           const res = await api.createSongCategory({ CategoryName: trimmed });
           store.addSongCategory(res);
         }
-      } else {
+      } else if (type === 'emotion') {
         if (editing) {
           await api.updateSongEmotion(editing.EmotionID, { EmotionName: trimmed });
           store.updateSongEmotion(editing.EmotionID, { EmotionName: trimmed });
@@ -450,20 +458,50 @@ export default function Parameters() {
           const res = await api.createSongEmotion({ EmotionName: trimmed });
           store.addSongEmotion(res);
         }
+      } else if (type === 'school') {
+        if (editing) {
+          await api.updateSchool(editing.SchoolID, { SchoolName: trimmed });
+          store.updateSchool(editing.SchoolID, { SchoolName: trimmed });
+        } else {
+          const res = await api.createSchool({ SchoolName: trimmed });
+          store.addSchool(res);
+        }
+      } else {
+        if (editing) {
+          await api.updateDepartment(editing.DepartmentID, { DepartmentName: trimmed });
+          store.updateDepartment(editing.DepartmentID, { DepartmentName: trimmed });
+        } else {
+          const res = await api.createDepartment({ DepartmentName: trimmed });
+          store.addDepartment(res);
+        }
       }
       closeSimpleParam();
     } catch (err) { alert(err.message); }
   };
 
   const handleSimpleParamDelete = async (type, item) => {
-    const nameField = type === 'genre' ? 'GenreName' : type === 'category' ? 'CategoryName' : 'EmotionName';
-    const idField = type === 'genre' ? 'GenreID' : type === 'category' ? 'CategoryID' : 'EmotionID';
-    const label = type === 'genre' ? 'şarkı türünü' : type === 'category' ? 'kategoriyi' : 'duyguyu';
+    const nameField =
+      type === 'genre' ? 'GenreName' :
+      type === 'category' ? 'CategoryName' :
+      type === 'emotion' ? 'EmotionName' :
+      type === 'school' ? 'SchoolName' : 'DepartmentName';
+    const idField =
+      type === 'genre' ? 'GenreID' :
+      type === 'category' ? 'CategoryID' :
+      type === 'emotion' ? 'EmotionID' :
+      type === 'school' ? 'SchoolID' : 'DepartmentID';
+    const label =
+      type === 'genre' ? 'şarkı türünü' :
+      type === 'category' ? 'kategoriyi' :
+      type === 'emotion' ? 'duyguyu' :
+      type === 'school' ? 'okulu' : 'bölümü';
     if (window.confirm(`"${item[nameField]}" ${label} silmek istediğinize emin misiniz?`)) {
       try {
         if (type === 'genre') { await api.deleteSongGenre(item[idField]); store.removeSongGenre(item[idField]); }
         else if (type === 'category') { await api.deleteSongCategory(item[idField]); store.removeSongCategory(item[idField]); }
-        else { await api.deleteSongEmotion(item[idField]); store.removeSongEmotion(item[idField]); }
+        else if (type === 'emotion') { await api.deleteSongEmotion(item[idField]); store.removeSongEmotion(item[idField]); }
+        else if (type === 'school') { await api.deleteSchool(item[idField]); store.removeSchool(item[idField]); }
+        else { await api.deleteDepartment(item[idField]); store.removeDepartment(item[idField]); }
       } catch (err) { alert(err.message); }
     }
   };
@@ -524,6 +562,20 @@ export default function Parameters() {
           style={{ padding: '0.5rem 1.25rem', borderRadius: '10px', fontSize: '0.9rem' }}
         >
           💜 Duygular
+        </button>
+        <button
+          className={`btn ${subTab === 'schools' ? 'btn-primary' : 'btn-outline'}`}
+          onClick={() => setSubTab('schools')}
+          style={{ padding: '0.5rem 1.25rem', borderRadius: '10px', fontSize: '0.9rem' }}
+        >
+          🏫 Okullar
+        </button>
+        <button
+          className={`btn ${subTab === 'departments' ? 'btn-primary' : 'btn-outline'}`}
+          onClick={() => setSubTab('departments')}
+          style={{ padding: '0.5rem 1.25rem', borderRadius: '10px', fontSize: '0.9rem' }}
+        >
+          🎓 Bölümler
         </button>
       </div>
 
@@ -1111,21 +1163,32 @@ export default function Parameters() {
         );
       })()}
 
-      {/* --- SONG GENRES VIEW --- */}
-      {(subTab === 'songGenres' || subTab === 'songCategories' || subTab === 'songEmotions') && (() => {
-        const isGenre = subTab === 'songGenres';
-        const isCat   = subTab === 'songCategories';
-        const type    = isGenre ? 'genre' : isCat ? 'category' : 'emotion';
-        const items   = isGenre ? songGenres : isCat ? songCategories : songEmotions;
-        const nameField = isGenre ? 'GenreName' : isCat ? 'CategoryName' : 'EmotionName';
-        const idField   = isGenre ? 'GenreID'   : isCat ? 'CategoryID'   : 'EmotionID';
-        const label     = isGenre ? 'Şarkı Türü' : isCat ? 'Kategori' : 'Duygu';
-        const emoji     = isGenre ? '🎵' : isCat ? '🗂️' : '💜';
+      {/* --- SIMPLE PARAMS VIEW (Genres, Categories, Emotions, Schools, Departments) --- */}
+      {(subTab === 'songGenres' || subTab === 'songCategories' || subTab === 'songEmotions' || subTab === 'schools' || subTab === 'departments') && (() => {
+        const isGenre  = subTab === 'songGenres';
+        const isCat    = subTab === 'songCategories';
+        const isEmo    = subTab === 'songEmotions';
+        const isSchool = subTab === 'schools';
+        const type     = isGenre ? 'genre' : isCat ? 'category' : isEmo ? 'emotion' : isSchool ? 'school' : 'department';
+        const items    = isGenre ? songGenres : isCat ? songCategories : isEmo ? songEmotions : isSchool ? schools : departments;
+        const nameField = isGenre ? 'GenreName' : isCat ? 'CategoryName' : isEmo ? 'EmotionName' : isSchool ? 'SchoolName' : 'DepartmentName';
+        const idField   = isGenre ? 'GenreID'   : isCat ? 'CategoryID'   : isEmo ? 'EmotionID'   : isSchool ? 'SchoolID'   : 'DepartmentID';
+        const label     = isGenre ? 'Şarkı Türü' : isCat ? 'Kategori' : isEmo ? 'Duygu' : isSchool ? 'Okul' : 'Bölüm';
+        const emoji     = isGenre ? '🎵' : isCat ? '🗂️' : isEmo ? '💜' : isSchool ? '🏫' : '🎓';
+        const desc      = isGenre
+          ? 'Şarkılar için kullanılabilecek müzik türlerini yönetin.'
+          : isCat
+          ? 'Şarkılar için kullanılabilecek kategorileri yönetin.'
+          : isEmo
+          ? 'Şarkılar için kullanılabilecek duygu etiketlerini yönetin.'
+          : isSchool
+          ? 'Misafir kayıtlarında seçilebilecek okulları yönetin.'
+          : 'Misafir kayıtlarında seçilebilecek bölümleri yönetin.';
         return (
           <div>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
               <p style={{ margin: 0, fontSize: '0.92rem', color: 'var(--text-muted)' }}>
-                {isGenre ? 'Şarkılar için kullanılabilecek müzik türlerini yönetin.' : isCat ? 'Şarkılar için kullanılabilecek kategorileri yönetin.' : 'Şarkılar için kullanılabilecek duygu etiketlerini yönetin.'}
+                {desc}
               </p>
               <button className="btn btn-primary btn-sm" onClick={() => openSimpleParam(type)}>
                 + Yeni {label}
@@ -1136,7 +1199,9 @@ export default function Parameters() {
                 let usageCount = 0;
                 if (isGenre) usageCount = store.songs.filter(s => (s.GenreIDs || []).includes(item.GenreID)).length;
                 else if (isCat) usageCount = store.songs.filter(s => (s.CategoryIDs || []).includes(item.CategoryID)).length;
-                else usageCount = store.songs.filter(s => (s.EmotionIDs || []).includes(item.EmotionID)).length;
+                else if (isEmo) usageCount = store.songs.filter(s => (s.EmotionIDs || []).includes(item.EmotionID)).length;
+                else if (isSchool) usageCount = store.guests.filter(g => Number(g.SchoolID) === Number(item.SchoolID)).length;
+                else usageCount = store.guests.filter(g => Number(g.DepartmentID) === Number(item.DepartmentID)).length;
                 return (
                 <div key={item[idField]} style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: '20px', padding: '0.35rem 0.75rem', fontSize: '0.9rem' }}>
                   <span>{emoji} {item[nameField]} <span style={{ color: 'var(--text-muted)', fontSize: '0.85em' }}>({usageCount})</span></span>
@@ -1161,13 +1226,18 @@ export default function Parameters() {
         );
       })()}
 
-      {/* Simple Param Modal (Genre/Category/Emotion) */}
+      {/* Simple Param Modal (Genre/Category/Emotion/School/Department) */}
       {simpleParamModal && createPortal(
         <div className="modal-overlay" style={{ zIndex: 2100, display: 'flex', alignItems: 'center', justifyContent: 'center' }} onClick={closeSimpleParam}>
           <div className="modal-content" style={{ maxWidth: '400px', width: '90%' }} onClick={e => e.stopPropagation()}>
             <div className="modal-header">
               <h2 style={{ fontSize: '1.1rem', margin: 0 }}>
-                {simpleParamModal.editing ? 'Düzenle' : 'Yeni'} {simpleParamModal.type === 'genre' ? 'Şarkı Türü' : simpleParamModal.type === 'category' ? 'Kategori' : 'Duygu'}
+                {simpleParamModal.editing ? 'Düzenle' : 'Yeni'} {
+                  simpleParamModal.type === 'genre' ? 'Şarkı Türü' :
+                  simpleParamModal.type === 'category' ? 'Kategori' :
+                  simpleParamModal.type === 'emotion' ? 'Duygu' :
+                  simpleParamModal.type === 'school' ? 'Okul' : 'Bölüm'
+                }
               </h2>
               <button className="close-btn" onClick={closeSimpleParam}>&times;</button>
             </div>

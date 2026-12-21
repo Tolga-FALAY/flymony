@@ -166,6 +166,10 @@ export const api = {
       InstagramLink:  g.InstagramLink || '',
       City:           g.City || '',
       CityTR:         g.CityTR || '',
+      SchoolID:       g.SchoolID ? Number(g.SchoolID) : null,
+      SchoolName:     g.SchoolName || '',
+      DepartmentID:   g.DepartmentID ? Number(g.DepartmentID) : null,
+      DepartmentName: g.DepartmentName || '',
       Notes:          g.Notes || '',
       ProfilePicture: g.ProfilePicture || '',
       BirthDateDay:   g.BirthDateDay || '',
@@ -312,6 +316,60 @@ export const api = {
 
   deleteLanguage: async (id) => {
     return request(`/languages/${id}`, 'DELETE');
+  },
+
+  // ========================
+  // SCHOOLS API
+  // ========================
+  getSchools: async () => {
+    const list = await request('/schools');
+    return list.map(s => ({
+      SchoolID: Number(s.SchoolID),
+      SchoolName: s.SchoolName
+    }));
+  },
+
+  createSchool: async (data) => {
+    const result = await request('/schools', 'POST', data);
+    return {
+      SchoolID: Number(result.SchoolID),
+      SchoolName: result.SchoolName
+    };
+  },
+
+  updateSchool: async (id, data) => {
+    return request(`/schools/${id}`, 'PUT', data);
+  },
+
+  deleteSchool: async (id) => {
+    return request(`/schools/${id}`, 'DELETE');
+  },
+
+  // ========================
+  // DEPARTMENTS API
+  // ========================
+  getDepartments: async () => {
+    const list = await request('/departments');
+    return list.map(d => ({
+      DepartmentID: Number(d.DepartmentID),
+      DepartmentName: d.DepartmentName
+    }));
+  },
+
+  createDepartment: async (data) => {
+    const result = await request('/departments', 'POST', data);
+    return {
+      DepartmentID: Number(result.DepartmentID),
+      DepartmentName: result.DepartmentName
+    };
+  },
+
+  updateDepartment: async (id, data) => {
+    return request(`/departments/${id}`, 'PUT', data);
+  },
+
+  deleteDepartment: async (id) => {
+    return request(`/departments/${id}`, 'DELETE');
   },
 
   // ========================

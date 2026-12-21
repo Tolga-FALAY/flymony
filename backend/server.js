@@ -1497,7 +1497,12 @@ app.delete('/api/song-emotions/:id', (req, res) => {
 // ========================
 app.get('/api/guests', (req, res) => {
     try {
-        const guests = db.prepare('SELECT * FROM Guests').all();
+        const guests = db.prepare(`
+            SELECT g.*, sc.SchoolName, dp.DepartmentName
+            FROM Guests g
+            LEFT JOIN Schools sc ON g.SchoolID = sc.SchoolID
+            LEFT JOIN Departments dp ON g.DepartmentID = dp.DepartmentID
+        `).all();
         const relationships = db.prepare('SELECT * FROM Guest_Relationships').all();
 
         const relMap = {};
@@ -1512,6 +1517,10 @@ app.get('/api/guests', (req, res) => {
 
         const parsedGuests = guests.map(g => ({
             ...g,
+            SchoolID: g.SchoolID ? Number(g.SchoolID) : null,
+            SchoolName: g.SchoolName || '',
+            DepartmentID: g.DepartmentID ? Number(g.DepartmentID) : null,
+            DepartmentName: g.DepartmentName || '',
             Photos: g.Photos ? JSON.parse(g.Photos) : [],
             RelatedGuestIDs: relMap[Number(g.GuestID)] || []
         }));
@@ -1529,7 +1538,7 @@ app.get('/api/guests', (req, res) => {
 
 app.post('/api/guests', (req, res) => {
     try {
-        const { FirstName, LastName, PhoneNumber, InstagramLink, Notes, City, CityTR, ProfilePicture, BirthDateDay, BirthDateMonth, BirthDateYear, Photos, RelatedGuestIDs, IsMusician } = req.body;
+        const { FirstName, LastName, PhoneNumber, InstagramLink, Notes, City, CityTR, SchoolID, DepartmentID, ProfilePicture, BirthDateDay, BirthDateMonth, BirthDateYear, Photos, RelatedGuestIDs, IsMusician } = req.body;
         if (!FirstName || !FirstName.trim() || !LastName || !LastName.trim()) {
             return res.status(400).json({ error: 'Ad ve soyad alanları boş bırakılamaz!' });
         }
@@ -1540,8 +1549,8 @@ app.post('/api/guests', (req, res) => {
 
         const insertGuestTransaction = db.transaction(() => {
             const info = db.prepare(`
-                INSERT INTO Guests (FirstName, LastName, PhoneNumber, InstagramLink, Notes, City, CityTR, ProfilePicture, BirthDateDay, BirthDateMonth, BirthDateYear, Photos, IsMusician) 
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO Guests (FirstName, LastName, PhoneNumber, InstagramLink, Notes, City, CityTR, SchoolID, DepartmentID, ProfilePicture, BirthDateDay, BirthDateMonth, BirthDateYear, Photos, IsMusician) 
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             `).run(
                 FirstName,
                 LastName,
@@ -1550,6 +1559,8 @@ app.post('/api/guests', (req, res) => {
                 Notes || "",
                 City || "",
                 CityTR || "",
+                SchoolID ? Number(SchoolID) : null,
+                DepartmentID ? Number(DepartmentID) : null,
                 "",
                 BirthDateDay ? Number(BirthDateDay) : null,
                 BirthDateMonth ? Number(BirthDateMonth) : null,
@@ -1594,7 +1605,7 @@ app.post('/api/guests', (req, res) => {
 
 app.put('/api/guests/:id', (req, res) => {
     try {
-        const { FirstName, LastName, PhoneNumber, InstagramLink, Notes, City, CityTR, ProfilePicture, BirthDateDay, BirthDateMonth, BirthDateYear, Photos, RelatedGuestIDs, IsMusician } = req.body;
+        const { FirstName, LastName, PhoneNumber, InstagramLink, Notes, City, CityTR, SchoolID, DepartmentID, ProfilePicture, BirthDateDay, BirthDateMonth, BirthDateYear, Photos, RelatedGuestIDs, IsMusician } = req.body;
         const guestId = Number(req.params.id);
         if (!FirstName || !FirstName.trim() || !LastName || !LastName.trim()) {
             return res.status(400).json({ error: 'Ad ve soyad alanları boş bırakılamaz!' });
@@ -1628,7 +1639,7 @@ app.put('/api/guests/:id', (req, res) => {
         const updateGuestTransaction = db.transaction(() => {
             db.prepare(`
                 UPDATE Guests 
-                SET FirstName = ?, LastName = ?, PhoneNumber = ?, InstagramLink = ?, Notes = ?, City = ?, CityTR = ?, ProfilePicture = ?, BirthDateDay = ?, BirthDateMonth = ?, BirthDateYear = ?, Photos = ?, IsMusician = ?, UpdatedAt = CURRENT_TIMESTAMP 
+                SET FirstName = ?, LastName = ?, PhoneNumber = ?, InstagramLink = ?, Notes = ?, City = ?, CityTR = ?, SchoolID = ?, DepartmentID = ?, ProfilePicture = ?, BirthDateDay = ?, BirthDateMonth = ?, BirthDateYear = ?, Photos = ?, IsMusician = ?, UpdatedAt = CURRENT_TIMESTAMP 
                 WHERE GuestID = ?
             `).run(
                 FirstName,
@@ -1638,6 +1649,8 @@ app.put('/api/guests/:id', (req, res) => {
                 Notes || "",
                 City || "",
                 CityTR || "",
+                SchoolID ? Number(SchoolID) : null,
+                DepartmentID ? Number(DepartmentID) : null,
                 finalProfilePic || "",
                 BirthDateDay ? Number(BirthDateDay) : null,
                 BirthDateMonth ? Number(BirthDateMonth) : null,
@@ -2068,6 +2081,148 @@ app.delete('/api/languages/:id', (req, res) => {
         }
         db.prepare('DELETE FROM Languages WHERE LanguageID = ?').run(req.params.id);
         res.json({ message: 'Dil silindi.' });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+// ========================
+// SCHOOLS API
+// ========================
+app.get('/api/schools', (req, res) => {
+    try {
+        const schools = db.prepare('SELECT * FROM Schools ORDER BY SchoolName ASC').all();
+        const mapped = schools.map(s => ({
+            SchoolID: Number(s.SchoolID),
+            SchoolName: s.SchoolName
+        }));
+        mapped.sort((a, b) => (a.SchoolName || '').toLocaleLowerCase('tr-TR').localeCompare((b.SchoolName || '').toLocaleLowerCase('tr-TR'), 'tr'));
+        res.json(mapped);
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+app.post('/api/schools', (req, res) => {
+    try {
+        const { SchoolName } = req.body;
+        if (!SchoolName || !SchoolName.trim()) {
+            return res.status(400).json({ error: 'Okul adı boş olamaz!' });
+        }
+        const trimmed = SchoolName.trim();
+        const normalized = trimmed.toLocaleLowerCase('tr-TR');
+        const allSchools = db.prepare('SELECT SchoolID, SchoolName FROM Schools').all();
+        const existing = allSchools.find(s => (s.SchoolName || '').trim().toLocaleLowerCase('tr-TR') === normalized);
+        if (existing) {
+            return res.status(400).json({ error: 'Bu okul zaten tanımlı!' });
+        }
+        const info = db.prepare('INSERT INTO Schools (SchoolName) VALUES (?)').run(trimmed);
+        res.status(201).json({ SchoolID: Number(info.lastInsertRowid), SchoolName: trimmed });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+app.put('/api/schools/:id', (req, res) => {
+    try {
+        const { SchoolName } = req.body;
+        const schoolId = Number(req.params.id);
+        if (!SchoolName || !SchoolName.trim()) {
+            return res.status(400).json({ error: 'Okul adı boş olamaz!' });
+        }
+        const trimmed = SchoolName.trim();
+        const normalized = trimmed.toLocaleLowerCase('tr-TR');
+        const allSchools = db.prepare('SELECT SchoolID, SchoolName FROM Schools WHERE SchoolID != ?').all(schoolId);
+        const existing = allSchools.find(s => (s.SchoolName || '').trim().toLocaleLowerCase('tr-TR') === normalized);
+        if (existing) {
+            return res.status(400).json({ error: 'Bu isimde başka bir okul zaten tanımlı!' });
+        }
+        db.prepare('UPDATE Schools SET SchoolName = ? WHERE SchoolID = ?').run(trimmed, schoolId);
+        res.json({ message: 'Okul güncellendi.' });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+app.delete('/api/schools/:id', (req, res) => {
+    try {
+        const inUse = db.prepare('SELECT COUNT(*) as count FROM Guests WHERE SchoolID = ?').get(req.params.id).count;
+        if (inUse > 0) {
+            return res.status(400).json({ error: 'Bu okul kullanımda olan misafirler olduğundan silinemez!' });
+        }
+        db.prepare('DELETE FROM Schools WHERE SchoolID = ?').run(req.params.id);
+        res.json({ message: 'Okul silindi.' });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+// ========================
+// DEPARTMENTS API
+// ========================
+app.get('/api/departments', (req, res) => {
+    try {
+        const departments = db.prepare('SELECT * FROM Departments ORDER BY DepartmentName ASC').all();
+        const mapped = departments.map(d => ({
+            DepartmentID: Number(d.DepartmentID),
+            DepartmentName: d.DepartmentName
+        }));
+        mapped.sort((a, b) => (a.DepartmentName || '').toLocaleLowerCase('tr-TR').localeCompare((b.DepartmentName || '').toLocaleLowerCase('tr-TR'), 'tr'));
+        res.json(mapped);
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+app.post('/api/departments', (req, res) => {
+    try {
+        const { DepartmentName } = req.body;
+        if (!DepartmentName || !DepartmentName.trim()) {
+            return res.status(400).json({ error: 'Bölüm adı boş olamaz!' });
+        }
+        const trimmed = DepartmentName.trim();
+        const normalized = trimmed.toLocaleLowerCase('tr-TR');
+        const allDepts = db.prepare('SELECT DepartmentID, DepartmentName FROM Departments').all();
+        const existing = allDepts.find(d => (d.DepartmentName || '').trim().toLocaleLowerCase('tr-TR') === normalized);
+        if (existing) {
+            return res.status(400).json({ error: 'Bu bölüm zaten tanımlı!' });
+        }
+        const info = db.prepare('INSERT INTO Departments (DepartmentName) VALUES (?)').run(trimmed);
+        res.status(201).json({ DepartmentID: Number(info.lastInsertRowid), DepartmentName: trimmed });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+app.put('/api/departments/:id', (req, res) => {
+    try {
+        const { DepartmentName } = req.body;
+        const deptId = Number(req.params.id);
+        if (!DepartmentName || !DepartmentName.trim()) {
+            return res.status(400).json({ error: 'Bölüm adı boş olamaz!' });
+        }
+        const trimmed = DepartmentName.trim();
+        const normalized = trimmed.toLocaleLowerCase('tr-TR');
+        const allDepts = db.prepare('SELECT DepartmentID, DepartmentName FROM Departments WHERE DepartmentID != ?').all(deptId);
+        const existing = allDepts.find(d => (d.DepartmentName || '').trim().toLocaleLowerCase('tr-TR') === normalized);
+        if (existing) {
+            return res.status(400).json({ error: 'Bu isimde başka bir bölüm zaten tanımlı!' });
+        }
+        db.prepare('UPDATE Departments SET DepartmentName = ? WHERE DepartmentID = ?').run(trimmed, deptId);
+        res.json({ message: 'Bölüm güncellendi.' });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+app.delete('/api/departments/:id', (req, res) => {
+    try {
+        const inUse = db.prepare('SELECT COUNT(*) as count FROM Guests WHERE DepartmentID = ?').get(req.params.id).count;
+        if (inUse > 0) {
+            return res.status(400).json({ error: 'Bu bölüm kullanımda olan misafirler olduğundan silinemez!' });
+        }
+        db.prepare('DELETE FROM Departments WHERE DepartmentID = ?').run(req.params.id);
+        res.json({ message: 'Bölüm silindi.' });
     } catch (err) {
         res.status(500).json({ error: err.message });
     }

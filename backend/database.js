@@ -87,6 +87,8 @@ export const initializeDB = () => {
             Notes TEXT,
             City TEXT,
             CityTR TEXT,
+            SchoolID INTEGER,
+            DepartmentID INTEGER,
             ProfilePicture TEXT,
             BirthDateDay INTEGER,
             BirthDateMonth INTEGER,
@@ -310,6 +312,8 @@ export const initializeDB = () => {
             { name: 'Notes', type: 'TEXT' },
             { name: 'City', type: 'TEXT' },
             { name: 'CityTR', type: 'TEXT' },
+            { name: 'SchoolID', type: 'INTEGER' },
+            { name: 'DepartmentID', type: 'INTEGER' },
             { name: 'ProfilePicture', type: 'TEXT' },
             { name: 'BirthDateDay', type: 'INTEGER' },
             { name: 'BirthDateMonth', type: 'INTEGER' },
@@ -1894,6 +1898,25 @@ export const initializeDB = () => {
         }
     } catch (e) {
         console.error("Migration error while adding ExcludeSongsFromAvg/ExcludeGuestsFromAvg to Gigs table:", e);
+    }
+
+    // ----------------------------------------------------
+    // SCHOOLS & DEPARTMENTS PARAMETRIC TABLES
+    // ----------------------------------------------------
+    try {
+        db.exec(`
+            CREATE TABLE IF NOT EXISTS Schools (
+                SchoolID INTEGER PRIMARY KEY AUTOINCREMENT,
+                SchoolName TEXT NOT NULL UNIQUE
+            );
+
+            CREATE TABLE IF NOT EXISTS Departments (
+                DepartmentID INTEGER PRIMARY KEY AUTOINCREMENT,
+                DepartmentName TEXT NOT NULL UNIQUE
+            );
+        `);
+    } catch (e) {
+        console.error("Migration error while creating Schools/Departments tables:", e);
     }
 
     console.log("Database tables initialized.");

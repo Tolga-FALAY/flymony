@@ -17,6 +17,8 @@ let _venues  = [];
 let _gigs    = [];
 let _cities  = [];
 let _languages = [];
+let _schools = [];
+let _departments = [];
 let _notes   = [];
 let _songGenres = [];
 let _songCategories = [];
@@ -65,6 +67,8 @@ function _notify() {
       gigs: _gigs,
       cities: _cities,
       languages: _languages,
+      schools: _schools,
+      departments: _departments,
       notes: _notes,
       songGenres: _songGenres,
       songCategories: _songCategories,
@@ -94,6 +98,8 @@ const store = {
   get gigs()     { return _gigs; },
   get cities()   { return _cities; },
   get languages() { return _languages; },
+  get schools()  { return _schools; },
+  get departments() { return _departments; },
   get notes()    { return _notes; },
   get activeNotes() { return _notes.filter(n => !n.IsDeleted); },
   get deletedNotes() { return _notes.filter(n => !!n.IsDeleted); },
@@ -124,6 +130,9 @@ const store = {
         if (cachedData && cachedTime && (Date.now() - Number(cachedTime) < CACHE_DURATION)) {
           try {
             const parsed = JSON.parse(cachedData);
+            if (!Array.isArray(parsed.schools) || !Array.isArray(parsed.departments)) {
+              throw new Error("Cache eksik alan içeriyor, yeniden yüklenecek.");
+            }
             _artists = parsed.artists || [];
             _songs = parsed.songs || [];
             _guests = parsed.guests || [];
@@ -133,6 +142,8 @@ const store = {
             _gigs = parsed.gigs || [];
             _cities = parsed.cities || [];
             _languages = parsed.languages || [];
+            _schools = parsed.schools || [];
+            _departments = parsed.departments || [];
             _notes = parsed.notes || [];
             _songGenres = parsed.songGenres || [];
             _songCategories = parsed.songCategories || [];
@@ -148,7 +159,7 @@ const store = {
     }
 
     try {
-      const [artistsList, songsList, guestsList, requestsList, statusesList, venuesList, gigsList, citiesList, languagesList, notesList, songGenresList, songCategoriesList, songEmotionsList] = await Promise.all([
+      const [artistsList, songsList, guestsList, requestsList, statusesList, venuesList, gigsList, citiesList, languagesList, schoolsList, departmentsList, notesList, songGenresList, songCategoriesList, songEmotionsList] = await Promise.all([
         api.getArtists(),
         api.getSongs(),
         api.getGuests(),
@@ -158,6 +169,8 @@ const store = {
         api.getGigs(),
         api.getCities(),
         api.getLanguages(),
+        api.getSchools(),
+        api.getDepartments(),
         api.getNotes(),
         api.getSongGenres(),
         api.getSongCategories(),
@@ -210,6 +223,10 @@ const store = {
         InstagramLink:  g.InstagramLink  || '',
         City:           g.City           || '',
         CityTR:         g.CityTR         || '',
+        SchoolID:       g.SchoolID ? Number(g.SchoolID) : null,
+        SchoolName:     g.SchoolName     || '',
+        DepartmentID:   g.DepartmentID ? Number(g.DepartmentID) : null,
+        DepartmentName: g.DepartmentName || '',
         Notes:          g.Notes          || '',
         ProfilePicture: g.ProfilePicture || '',
         BirthDateDay:   g.BirthDateDay   || '',
@@ -325,6 +342,26 @@ const store = {
       _languages.sort((a, b) =>
         (a.LanguageName || '').toLocaleLowerCase('tr-TR')
           .localeCompare((b.LanguageName || '').toLocaleLowerCase('tr-TR'), 'tr')
+      );
+
+      // 9b. Okulları yükle
+      _schools = (schoolsList || []).map(s => ({
+        SchoolID: Number(s.SchoolID),
+        SchoolName: s.SchoolName
+      }));
+      _schools.sort((a, b) =>
+        (a.SchoolName || '').toLocaleLowerCase('tr-TR')
+          .localeCompare((b.SchoolName || '').toLocaleLowerCase('tr-TR'), 'tr')
+      );
+
+      // 9c. Bölümleri yükle
+      _departments = (departmentsList || []).map(d => ({
+        DepartmentID: Number(d.DepartmentID),
+        DepartmentName: d.DepartmentName
+      }));
+      _departments.sort((a, b) =>
+        (a.DepartmentName || '').toLocaleLowerCase('tr-TR')
+          .localeCompare((b.DepartmentName || '').toLocaleLowerCase('tr-TR'), 'tr')
       );
 
       // 10. Notları yükle
@@ -649,6 +686,62 @@ const store = {
 
   removeLanguage(id) {
     _languages = _languages.filter(l => l.LanguageID !== id);
+    _notify();
+  },
+
+  // ── Okul mutasyonları ────────────────────────────────────────────────────
+  addSchool(school) {
+    _schools.push(school);
+    _schools.sort((a, b) =>
+      (a.SchoolName || '').toLocaleLowerCase('tr-TR')
+        .localeCompare((b.SchoolName || '').toLocaleLowerCase('tr-TR'), 'tr')
+    );
+    _notify();
+  },
+
+  updateSchool(id, data) {
+    const idx = _schools.findIndex(s => s.SchoolID === id);
+    if (idx !== -1) {
+      _schools[idx] = { ..._schools[idx], ...data };
+      _schools.sort((a, b) =>
+        (a.SchoolName || '').toLocaleLowerCase('tr-TR')
+          .localeCompare((b.SchoolName || '').toLocaleLowerCase('tr-TR'), 'tr')
+      );
+      _guests = _guests.map(g => g.SchoolID === id ? { ...g, SchoolName: data.SchoolName } : g);
+    }
+    _notify();
+  },
+
+  removeSchool(id) {
+    _schools = _schools.filter(s => s.SchoolID !== id);
+    _notify();
+  },
+
+  // ── Bölüm mutasyonları ───────────────────────────────────────────────────
+  addDepartment(dept) {
+    _departments.push(dept);
+    _departments.sort((a, b) =>
+      (a.DepartmentName || '').toLocaleLowerCase('tr-TR')
+        .localeCompare((b.DepartmentName || '').toLocaleLowerCase('tr-TR'), 'tr')
+    );
+    _notify();
+  },
+
+  updateDepartment(id, data) {
+    const idx = _departments.findIndex(d => d.DepartmentID === id);
+    if (idx !== -1) {
+      _departments[idx] = { ..._departments[idx], ...data };
+      _departments.sort((a, b) =>
+        (a.DepartmentName || '').toLocaleLowerCase('tr-TR')
+          .localeCompare((b.DepartmentName || '').toLocaleLowerCase('tr-TR'), 'tr')
+      );
+      _guests = _guests.map(g => g.DepartmentID === id ? { ...g, DepartmentName: data.DepartmentName } : g);
+    }
+    _notify();
+  },
+
+  removeDepartment(id) {
+    _departments = _departments.filter(d => d.DepartmentID !== id);
     _notify();
   },
 

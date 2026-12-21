@@ -74,6 +74,9 @@ const formatGigRelativeTime = (gigDateStr) => {
 
 export default function Guests() {
   const [guests, setGuests] = useState([]);
+  const [schools, setSchools] = useState([]);
+  const [departments, setDepartments] = useState([]);
+  const [quickParamModal, setQuickParamModal] = useState(null); // { type: 'school' | 'department', value: '' }
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingGuest, setEditingGuest] = useState(null);
   const [contactGuest, setContactGuest] = useState(null);
@@ -119,6 +122,10 @@ export default function Guests() {
     FirstName: '',
     LastName: '',
     PhoneNumber: '',
+    City: '',
+    CityTR: '',
+    SchoolID: '',
+    DepartmentID: '',
     InstagramLink: '',
     Notes: '',
     ProfilePicture: '',
@@ -160,7 +167,11 @@ export default function Guests() {
   const galleryBrowseInputRef = useRef(null);
 
   useEffect(() => {
-    const syncFromStore = () => setGuests([...store.guests]);
+    const syncFromStore = () => {
+      setGuests([...store.guests]);
+      setSchools([...store.schools]);
+      setDepartments([...store.departments]);
+    };
     if (store.isLoaded) {
       syncFromStore();
     } else {
@@ -258,6 +269,8 @@ export default function Guests() {
         PhoneNumber: guest.PhoneNumber || '',
         City: guest.City || '',
         CityTR: guest.CityTR || '',
+        SchoolID: guest.SchoolID ? String(guest.SchoolID) : '',
+        DepartmentID: guest.DepartmentID ? String(guest.DepartmentID) : '',
         InstagramLink: guest.InstagramLink || '',
         Notes: guest.Notes || '',
         ProfilePicture: guest.ProfilePicture || '',
@@ -276,6 +289,8 @@ export default function Guests() {
         PhoneNumber: '',
         City: '',
         CityTR: '',
+        SchoolID: '',
+        DepartmentID: '',
         InstagramLink: '',
         Notes: '',
         ProfilePicture: '',
@@ -288,6 +303,34 @@ export default function Guests() {
       });
     }
     setIsModalOpen(true);
+  };
+
+  const openQuickAddParam = (type) => {
+    setQuickParamModal({ type, value: '' });
+  };
+
+  const handleQuickAddParamSubmit = async (e) => {
+    e.preventDefault();
+    if (!quickParamModal) return;
+    const trimmed = (quickParamModal.value || '').trim();
+    if (!trimmed) {
+      alert(quickParamModal.type === 'school' ? 'Okul adı boş bırakılamaz.' : 'Bölüm adı boş bırakılamaz.');
+      return;
+    }
+    try {
+      if (quickParamModal.type === 'school') {
+        const created = await api.createSchool({ SchoolName: trimmed });
+        store.addSchool(created);
+        setFormData(prev => ({ ...prev, SchoolID: String(created.SchoolID) }));
+      } else {
+        const created = await api.createDepartment({ DepartmentName: trimmed });
+        store.addDepartment(created);
+        setFormData(prev => ({ ...prev, DepartmentID: String(created.DepartmentID) }));
+      }
+      setQuickParamModal(null);
+    } catch (err) {
+      alert(err.message);
+    }
   };
 
   const [returnGigId, setReturnGigId] = useState(null);
@@ -517,8 +560,15 @@ export default function Guests() {
     }
 
     try {
+      const schoolIdNum = formData.SchoolID ? Number(formData.SchoolID) : null;
+      const departmentIdNum = formData.DepartmentID ? Number(formData.DepartmentID) : null;
+      const schoolName = schoolIdNum ? (schools.find(s => s.SchoolID === schoolIdNum)?.SchoolName || '') : '';
+      const departmentName = departmentIdNum ? (departments.find(d => d.DepartmentID === departmentIdNum)?.DepartmentName || '') : '';
+
       const payload = {
         ...formData,
+        SchoolID: schoolIdNum,
+        DepartmentID: departmentIdNum,
         IsMusician: formData.IsMusician ? 1 : 0,
         RelatedGuestIDs: (formData.RelatedGuestIDs || []).map(Number)
       };
@@ -529,6 +579,8 @@ export default function Guests() {
         // Store'u güncelle — Firestore okuma YOK
         store.updateGuest(editingGuest.GuestID, {
           ...payload,
+          SchoolName: schoolName,
+          DepartmentName: departmentName,
           ProfilePicture: finalPic,
           Photos: finalPhotos,
           IsMusician: formData.IsMusician,
@@ -541,6 +593,8 @@ export default function Guests() {
         const finalPhotos = result?.Photos || payload.Photos;
         store.addGuest({
           ...payload,
+          SchoolName: schoolName,
+          DepartmentName: departmentName,
           ProfilePicture: finalPic,
           Photos: finalPhotos,
           IsMusician: formData.IsMusician,
@@ -1227,34 +1281,6 @@ export default function Guests() {
               </div>
 
               <div className="form-group" style={{ marginTop: '1.25rem' }}>
-                <label>Telefon Numarası</label>
-                <input type="text" name="PhoneNumber" value={formData.PhoneNumber} onChange={handleChange} />
-              </div>
-
-              <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
-                <div className="form-group" style={{ flex: '1 1 200px' }}>
-                  <label>Şehir (Kıbrıs)</label>
-                  <textarea
-                    name="City"
-                    value={formData.City}
-                    onChange={handleChange}
-                    rows="2"
-                    style={{ resize: 'vertical', width: '100%', fontFamily: 'inherit', fontSize: '0.95rem', padding: '0.5rem 0.75rem', borderRadius: '8px', border: '1px solid #cbd5e1', outline: 'none' }}
-                  />
-                </div>
-                <div className="form-group" style={{ flex: '1 1 200px' }}>
-                  <label>Şehir (Türkiye)</label>
-                  <textarea
-                    name="CityTR"
-                    value={formData.CityTR}
-                    onChange={handleChange}
-                    rows="2"
-                    style={{ resize: 'vertical', width: '100%', fontFamily: 'inherit', fontSize: '0.95rem', padding: '0.5rem 0.75rem', borderRadius: '8px', border: '1px solid #cbd5e1', outline: 'none' }}
-                  />
-                </div>
-              </div>
-              
-              <div className="form-group">
                 <label>Instagram Linki</label>
                 <div style={{ display: 'flex', gap: '0.5rem' }}>
                   <input 
@@ -1283,6 +1309,88 @@ export default function Guests() {
                   >
                     Git
                   </button>
+                </div>
+              </div>
+
+              <div className="form-group">
+                <label>Telefon Numarası</label>
+                <input type="text" name="PhoneNumber" value={formData.PhoneNumber} onChange={handleChange} />
+              </div>
+
+              <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
+                <div className="form-group" style={{ flex: '1 1 200px' }}>
+                  <label>Şehir (Kıbrıs)</label>
+                  <textarea
+                    name="City"
+                    value={formData.City}
+                    onChange={handleChange}
+                    rows="2"
+                    style={{ resize: 'vertical', width: '100%', fontFamily: 'inherit', fontSize: '0.95rem', padding: '0.5rem 0.75rem', borderRadius: '8px', border: '1px solid #cbd5e1', outline: 'none' }}
+                  />
+                </div>
+                <div className="form-group" style={{ flex: '1 1 200px' }}>
+                  <label>Şehir (Türkiye)</label>
+                  <textarea
+                    name="CityTR"
+                    value={formData.CityTR}
+                    onChange={handleChange}
+                    rows="2"
+                    style={{ resize: 'vertical', width: '100%', fontFamily: 'inherit', fontSize: '0.95rem', padding: '0.5rem 0.75rem', borderRadius: '8px', border: '1px solid #cbd5e1', outline: 'none' }}
+                  />
+                </div>
+              </div>
+
+              {/* Okul ve Bölüm (Parametrik) */}
+              <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
+                <div className="form-group" style={{ flex: '1 1 200px' }}>
+                  <label>Okul</label>
+                  <div style={{ display: 'flex', gap: '0.4rem', alignItems: 'center' }}>
+                    <select
+                      name="SchoolID"
+                      value={formData.SchoolID}
+                      onChange={handleChange}
+                      style={{ flex: 1, minWidth: 0, margin: 0, cursor: 'pointer', backgroundColor: 'var(--surface)' }}
+                    >
+                      <option value="">Seçiniz...</option>
+                      {schools.map(s => (
+                        <option key={s.SchoolID} value={s.SchoolID}>{s.SchoolName}</option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      className="btn btn-outline"
+                      onClick={() => openQuickAddParam('school')}
+                      title="Yeni Okul Ekle"
+                      style={{ padding: '0 0.75rem', height: '42px', minWidth: '42px', fontSize: '1.15rem', fontWeight: 700, flexShrink: 0 }}
+                    >
+                      +
+                    </button>
+                  </div>
+                </div>
+                <div className="form-group" style={{ flex: '1 1 200px' }}>
+                  <label>Bölüm</label>
+                  <div style={{ display: 'flex', gap: '0.4rem', alignItems: 'center' }}>
+                    <select
+                      name="DepartmentID"
+                      value={formData.DepartmentID}
+                      onChange={handleChange}
+                      style={{ flex: 1, minWidth: 0, margin: 0, cursor: 'pointer', backgroundColor: 'var(--surface)' }}
+                    >
+                      <option value="">Seçiniz...</option>
+                      {departments.map(d => (
+                        <option key={d.DepartmentID} value={d.DepartmentID}>{d.DepartmentName}</option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      className="btn btn-outline"
+                      onClick={() => openQuickAddParam('department')}
+                      title="Yeni Bölüm Ekle"
+                      style={{ padding: '0 0.75rem', height: '42px', minWidth: '42px', fontSize: '1.15rem', fontWeight: 700, flexShrink: 0 }}
+                    >
+                      +
+                    </button>
+                  </div>
                 </div>
               </div>
 
@@ -2084,6 +2192,38 @@ export default function Guests() {
             <div style={{ marginTop: '1rem', textAlign: 'right' }}>
               <button type="button" className="btn btn-primary btn-sm" onClick={() => setNoteModalGuest(null)}>Kapat</button>
             </div>
+          </div>
+        </div>,
+        document.body
+      )}
+
+      {/* Quick Add School / Department Modal */}
+      {quickParamModal && createPortal(
+        <div className="modal-overlay" style={{ zIndex: 2300, display: 'flex', alignItems: 'center', justifyContent: 'center' }} onClick={() => setQuickParamModal(null)}>
+          <div className="modal-content" style={{ maxWidth: '400px', width: '90%', margin: 'auto' }} onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header" style={{ marginBottom: '1rem', paddingBottom: '0.75rem' }}>
+              <h2 style={{ fontSize: '1.1rem', margin: 0 }}>
+                {quickParamModal.type === 'school' ? '🏫 Yeni Okul Ekle' : '🎓 Yeni Bölüm Ekle'}
+              </h2>
+              <button type="button" className="close-btn" onClick={() => setQuickParamModal(null)}>&times;</button>
+            </div>
+            <form onSubmit={handleQuickAddParamSubmit}>
+              <div className="form-group">
+                <label>{quickParamModal.type === 'school' ? 'Okul Adı' : 'Bölüm Adı'}</label>
+                <input
+                  type="text"
+                  value={quickParamModal.value}
+                  onChange={(e) => setQuickParamModal(prev => ({ ...prev, value: e.target.value }))}
+                  placeholder={quickParamModal.type === 'school' ? 'Örn: Yakın Doğu Üniversitesi...' : 'Örn: Bilgisayar Mühendisliği...'}
+                  autoFocus
+                  required
+                />
+              </div>
+              <div className="modal-actions" style={{ marginTop: '1.25rem' }}>
+                <button type="button" className="btn btn-outline" onClick={() => setQuickParamModal(null)}>İptal</button>
+                <button type="submit" className="btn btn-primary">Ekle</button>
+              </div>
+            </form>
           </div>
         </div>,
         document.body
