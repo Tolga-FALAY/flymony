@@ -396,7 +396,7 @@ export default function Guests() {
     if (returnGigId) {
       const gigToReturn = returnGigId;
       setReturnGigId(null);
-      window.dispatchEvent(new CustomEvent('open-gig-from-guest', { detail: { gigId: gigToReturn } }));
+      window.dispatchEvent(new CustomEvent('open-gig-from-guest', { detail: { gigId: gigToReturn, resumeDraft: true } }));
     }
   };
 
@@ -407,6 +407,15 @@ export default function Guests() {
       }
     }
     closeModal();
+  };
+
+  const handleNavigateToRelatedGuest = (targetGuest) => {
+    if (serializeGuestFormData(formData) !== initialFormSnapshotRef.current) {
+      if (!window.confirm('Kaydetmeden çıkmak ister misiniz?')) {
+        return;
+      }
+    }
+    openModal(targetGuest);
   };
 
   const handleChange = (e) => {
@@ -1603,7 +1612,7 @@ export default function Guests() {
                           <span 
                             style={{ cursor: 'pointer', color: 'var(--primary, #2563eb)', fontWeight: 500, textDecoration: 'underline', textUnderlineOffset: '2px' }}
                             title={`${g.FullName || `${g.FirstName} ${g.LastName}`} kaydına git`}
-                            onClick={() => openModal(g)}
+                            onClick={() => handleNavigateToRelatedGuest(g)}
                           >
                             {g.FullName || `${g.FirstName} ${g.LastName}`}
                           </span>
@@ -1656,7 +1665,7 @@ export default function Guests() {
                           <span 
                             style={{ cursor: 'pointer', color: 'var(--primary, #2563eb)', fontWeight: 500, textDecoration: 'underline', textUnderlineOffset: '2px' }}
                             title={`${g.FullName || `${g.FirstName} ${g.LastName}`} kaydına git`}
-                            onClick={() => openModal(g)}
+                            onClick={() => handleNavigateToRelatedGuest(g)}
                           >
                             {g.FullName || `${g.FirstName} ${g.LastName}`}
                           </span>

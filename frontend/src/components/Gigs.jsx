@@ -41,6 +41,7 @@ export default function Gigs() {
   const gigBrowseInputRef = useRef(null);
   const gigDateInputRef = useRef(null);
   const initialFormSnapshotRef = useRef('');
+  const pausedForGuestReturnRef = useRef(false);
 
   const serializeGigFormData = (data) => JSON.stringify({
     VenueID: String(data?.VenueID ?? ''),
@@ -198,7 +199,13 @@ export default function Gigs() {
     window.addEventListener('store-updated', syncFromStore);
 
     const handleExternalOpenGig = (e) => {
+      if (e.detail && e.detail.resumeDraft && pausedForGuestReturnRef.current) {
+        pausedForGuestReturnRef.current = false;
+        setIsModalOpen(true);
+        return;
+      }
       if (e.detail && e.detail.gigId) {
+        pausedForGuestReturnRef.current = false;
         const targetId = Number(e.detail.gigId);
         const gigToEdit = (store.gigs || []).find(g => Number(g.GigID || g.id) === targetId);
         if (gigToEdit) {
@@ -283,6 +290,7 @@ export default function Gigs() {
   };
 
   const handleEdit = (gig) => {
+    pausedForGuestReturnRef.current = false;
     setEditingGig(gig);
     const initialData = {
       VenueID: gig.VenueID || '',
@@ -376,6 +384,7 @@ export default function Gigs() {
   };
 
   const handleCreateNew = () => {
+    pausedForGuestReturnRef.current = false;
     setEditingGig(null);
     const today = new Date().toISOString().split('T')[0];
     const initialData = {
@@ -2723,8 +2732,9 @@ export default function Gigs() {
                                       )}
                                       <span
                                         onClick={() => {
+                                          pausedForGuestReturnRef.current = true;
                                           setIsModalOpen(false);
-                                          const currentGigId = editingGig?.GigID || editingGig?.id || formData?.GigID;
+                                          const currentGigId = editingGig?.GigID || editingGig?.id || formData?.GigID || '__DRAFT__';
                                           const targetGuest = guests.find(g => Number(g.GuestID || g.id) === Number(gEntry.GuestID));
                                           if (targetGuest) {
                                             window.dispatchEvent(new CustomEvent('open-guest-modal-from-external', { detail: { guest: targetGuest, returnToGigId: currentGigId } }));
