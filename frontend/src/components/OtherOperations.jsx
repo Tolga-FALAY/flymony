@@ -368,7 +368,7 @@ export default function OtherOperations() {
                           type="button"
                           onClick={(e) => {
                             e.stopPropagation();
-                            window.dispatchEvent(new CustomEvent('open-guest-modal-from-external', { detail: { guest: g } }));
+                            window.dispatchEvent(new CustomEvent('open-guest-modal-from-external', { detail: { guest: g, keepCurrentTab: true } }));
                           }}
                           title={`${g.FullName} kaydını düzenle`}
                           style={{

@@ -255,7 +255,7 @@ function App() {
       }
     };
     const handleOpenGuestModalExternal = (e) => {
-      if (e.detail) {
+      if (e.detail && !e.detail.keepCurrentTab) {
         switchTab('guests');
       }
     };
