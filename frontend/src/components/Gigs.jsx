@@ -40,6 +40,43 @@ export default function Gigs() {
   const gigCameraInputRef = useRef(null);
   const gigBrowseInputRef = useRef(null);
   const gigDateInputRef = useRef(null);
+  const initialFormSnapshotRef = useRef('');
+
+  const serializeGigFormData = (data) => JSON.stringify({
+    VenueID: String(data?.VenueID ?? ''),
+    GigDate: String(data?.GigDate ?? ''),
+    Notes: String(data?.Notes ?? ''),
+    Photos: data?.Photos || [],
+    Videos: data?.Videos || [],
+    ExcludeSongsFromAvg: Boolean(data?.ExcludeSongsFromAvg),
+    ExcludeGuestsFromAvg: Boolean(data?.ExcludeGuestsFromAvg),
+    Songs: (data?.Songs || []).map(s => ({
+      SongID: Number(s.SongID),
+      SortOrder: Number(s.SortOrder),
+      IsPlayed: Number(s.IsPlayed ? 1 : 0),
+      IsRequest: Number(s.IsRequest ? 1 : 0)
+    })),
+    Guests: (data?.Guests || []).map(g => ({
+      GuestID: g.GuestID ? Number(g.GuestID) : null,
+      IsAnonymous: g.IsAnonymous ? 1 : 0,
+      TableName: String(g.TableName || ''),
+      Description: String(g.Description || ''),
+      GuestCount: Number(g.GuestCount || 1),
+      FullName: String(g.FullName || '')
+    }))
+  });
+
+  const handleCloseGigModal = () => {
+    const hasUnsavedChanges =
+      serializeGigFormData(formData) !== initialFormSnapshotRef.current ||
+      Boolean(newVideoUrl.trim());
+    if (hasUnsavedChanges) {
+      if (!window.confirm('Kaydetmeden çıkmak ister misiniz?')) {
+        return;
+      }
+    }
+    setIsModalOpen(false);
+  };
 
   // Filter States
   const [filterSearch, setFilterSearch] = useState('');
@@ -247,7 +284,7 @@ export default function Gigs() {
 
   const handleEdit = (gig) => {
     setEditingGig(gig);
-    setFormData({
+    const initialData = {
       VenueID: gig.VenueID || '',
       GigDate: gig.GigDate,
       Notes: gig.Notes || '',
@@ -273,10 +310,13 @@ export default function Gigs() {
         GuestCount: Number(g.GuestCount || 1),
         FullName: g.FullName || (g.IsAnonymous ? (Number(g.GuestCount || 1) > 1 ? 'Tanımsız Grup' : 'Tanımsız Kişi') : 'Misafir')
       })) : []
-    });
+    };
+    setFormData(initialData);
+    initialFormSnapshotRef.current = serializeGigFormData(initialData);
     setSongSearchText('');
     setSongInsertOrder('');
     setGuestSearchText('');
+    setNewVideoUrl('');
     setSelectedGroupGuests({});
     const initialTable = (gig.Guests && gig.Guests.length > 0 && gig.Guests[0].TableName) ? gig.Guests[0].TableName : 'Masa 1';
     setSelectedTargetTable(initialTable);
@@ -326,8 +366,10 @@ export default function Gigs() {
       Songs: cleanNewSongs,
       Guests: []
     });
+    initialFormSnapshotRef.current = '';
     setSongSearchText('');
     setSongInsertOrder('');
+    setNewVideoUrl('');
     setSelectedGroupGuests({});
     setSelectedTargetTable('Masa 1');
     setIsModalOpen(true);
@@ -336,7 +378,7 @@ export default function Gigs() {
   const handleCreateNew = () => {
     setEditingGig(null);
     const today = new Date().toISOString().split('T')[0];
-    setFormData({
+    const initialData = {
       VenueID: '',
       GigDate: today,
       Notes: '',
@@ -346,10 +388,13 @@ export default function Gigs() {
       ExcludeGuestsFromAvg: false,
       Songs: [],
       Guests: []
-    });
+    };
+    setFormData(initialData);
+    initialFormSnapshotRef.current = serializeGigFormData(initialData);
     setSongSearchText('');
     setSongInsertOrder('');
     setGuestSearchText('');
+    setNewVideoUrl('');
     setSelectedGroupGuests({});
     setSelectedTargetTable('Masa 1');
     setIsModalOpen(true);
@@ -2094,7 +2139,7 @@ export default function Gigs() {
           <div className="modal-content" style={{ maxWidth: '1000px', width: '95%', maxHeight: '90vh', overflowY: 'auto' }}>
             <div className="modal-header">
               <h2>{editingGig ? 'Sahne Gecesi Düzenle' : 'Yeni Sahne Gecesi Ekle'}</h2>
-              <button className="close-btn" onClick={() => setIsModalOpen(false)}>&times;</button>
+              <button type="button" className="close-btn" onClick={handleCloseGigModal}>&times;</button>
             </div>
             <form onSubmit={handleSave}>
               <div className="filter-group-row" style={{ display: 'grid', gridTemplateColumns: '270px 1fr 150px', gap: '1.25rem', marginBottom: '1.25rem', alignItems: 'stretch' }}>
@@ -2859,7 +2904,7 @@ export default function Gigs() {
                   </label>
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-                  <button type="button" className="btn btn-outline" onClick={() => setIsModalOpen(false)}>İptal</button>
+                  <button type="button" className="btn btn-outline" onClick={handleCloseGigModal}>İptal</button>
                   <button type="submit" className="btn btn-primary">Kaydet</button>
                 </div>
               </div>
