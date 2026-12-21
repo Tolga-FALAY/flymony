@@ -14,21 +14,33 @@ export default function OtherOperations() {
   const [showOnlySelected, setShowOnlySelected] = useState(false);
   const [fullscreenProfilePic, setFullscreenProfilePic] = useState(null);
   const [isProfilePicCopied, setIsProfilePicCopied] = useState(false);
+  const [relatedMenu, setRelatedMenu] = useState(null); // { guestId, x, y }
 
   const cameraInputRef = useRef(null);
   const browseInputRef = useRef(null);
 
   useEffect(() => {
-    if (!fullscreenProfilePic) return;
+    if (!fullscreenProfilePic && !relatedMenu) return;
     const handleKeyDown = (e) => {
       if (e.key === 'Escape' || e.key === 'Esc') {
         e.preventDefault();
-        setFullscreenProfilePic(null);
+        if (fullscreenProfilePic) setFullscreenProfilePic(null);
+        else if (relatedMenu) setRelatedMenu(null);
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [fullscreenProfilePic]);
+  }, [fullscreenProfilePic, relatedMenu]);
+
+  const handleGuestContextMenu = (e, guest) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const menuWidth = 285;
+    const menuMaxHeight = 360;
+    const x = Math.min(e.clientX, Math.max(8, window.innerWidth - menuWidth - 12));
+    const y = Math.min(e.clientY, Math.max(8, window.innerHeight - menuMaxHeight - 12));
+    setRelatedMenu({ guestId: guest.GuestID, x, y });
+  };
 
   // Global paste handler for images when in bulk photo panel
   useEffect(() => {
@@ -362,6 +374,8 @@ export default function OtherOperations() {
                       key={g.GuestID} 
                       className={`listbox-item ${isSelected ? 'selected' : ''}`} 
                       onClick={() => toggleGuestSelection(g.GuestID)}
+                      onContextMenu={(e) => handleGuestContextMenu(e, g)}
+                      title="Seçmek için tıklayın • İlişkili misafirleri görmek için sağ tıklayın"
                     >
                       <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flex: 1, minWidth: 0 }}>
                         <button
@@ -550,6 +564,187 @@ export default function OtherOperations() {
           </div>,
           document.body
         )}
+
+        {relatedMenu && (() => {
+          const sourceGuest = guests.find(g => Number(g.GuestID) === Number(relatedMenu.guestId));
+          if (!sourceGuest) return null;
+
+          const relatedIds = (sourceGuest.RelatedGuestIDs || []).map(Number);
+          const relatedGuests = relatedIds
+            .map(id => guests.find(g => Number(g.GuestID) === id))
+            .filter(Boolean)
+            .sort((a, b) =>
+              (a.FullName || '').toLocaleLowerCase('tr-TR')
+                .localeCompare((b.FullName || '').toLocaleLowerCase('tr-TR'), 'tr')
+            );
+
+          const hasUnselectedRelated = relatedGuests.some(rg => !selectedGuestIds.has(rg.GuestID));
+
+          return createPortal(
+            <div
+              style={{
+                position: 'fixed',
+                inset: 0,
+                zIndex: 2400
+              }}
+              onClick={() => setRelatedMenu(null)}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                setRelatedMenu(null);
+              }}
+            >
+              <div
+                onClick={(e) => e.stopPropagation()}
+                onContextMenu={(e) => e.stopPropagation()}
+                style={{
+                  position: 'fixed',
+                  top: `${relatedMenu.y}px`,
+                  left: `${relatedMenu.x}px`,
+                  width: '285px',
+                  maxHeight: '360px',
+                  background: 'var(--surface, #ffffff)',
+                  border: '1px solid var(--border-strong, #cbd5e1)',
+                  borderRadius: '12px',
+                  boxShadow: '0 14px 36px -8px rgba(15, 39, 66, 0.28), 0 4px 12px rgba(15, 39, 66, 0.12)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  overflow: 'hidden',
+                  animation: 'fadeIn 0.12s ease-out'
+                }}
+              >
+                {/* Header */}
+                <div
+                  style={{
+                    padding: '0.6rem 0.75rem',
+                    borderBottom: '1px solid var(--border)',
+                    background: 'var(--surface-muted, #f4f8fd)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '0.5rem'
+                  }}
+                >
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--primary-strong)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                      🔗 {sourceGuest.FullName}
+                    </div>
+                    <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+                      İlişkili Misafirler ({relatedGuests.length})
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setRelatedMenu(null)}
+                    title="Kapat"
+                    style={{
+                      width: '24px',
+                      height: '24px',
+                      borderRadius: '50%',
+                      border: '1px solid var(--border)',
+                      background: 'var(--surface)',
+                      color: 'var(--text-muted)',
+                      cursor: 'pointer',
+                      fontSize: '1rem',
+                      lineHeight: 1,
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      flexShrink: 0
+                    }}
+                  >
+                    &times;
+                  </button>
+                </div>
+
+                {/* List */}
+                <div style={{ overflowY: 'auto', padding: '0.35rem', display: 'flex', flexDirection: 'column', gap: '0.2rem', flex: 1 }}>
+                  {relatedGuests.length > 0 ? (
+                    relatedGuests.map(rg => {
+                      const isRelSelected = selectedGuestIds.has(rg.GuestID);
+                      const relPicUrl = rg.ProfilePicture ? getUploadsUrl(rg.ProfilePicture) : null;
+                      return (
+                        <div
+                          key={rg.GuestID}
+                          onClick={() => toggleGuestSelection(rg.GuestID)}
+                          className={`listbox-item ${isRelSelected ? 'selected' : ''}`}
+                          style={{
+                            padding: '0.4rem 0.55rem',
+                            fontSize: '0.88rem'
+                          }}
+                          title={isRelSelected ? 'Seçimi kaldır' : 'Toplu fotoğraf için işaretle'}
+                        >
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flex: 1, minWidth: 0 }}>
+                            {relPicUrl ? (
+                              <img
+                                src={relPicUrl}
+                                alt={rg.FullName}
+                                style={{
+                                  width: '24px',
+                                  height: '24px',
+                                  borderRadius: '50%',
+                                  objectFit: 'cover',
+                                  flexShrink: 0,
+                                  border: isRelSelected ? '1.5px solid rgba(255,255,255,0.85)' : '1px solid var(--border-strong)'
+                                }}
+                              />
+                            ) : (
+                              <span
+                                style={{
+                                  width: '24px',
+                                  height: '24px',
+                                  borderRadius: '50%',
+                                  background: isRelSelected ? 'rgba(255,255,255,0.22)' : '#e2e8f0',
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                  fontSize: '0.68rem',
+                                  flexShrink: 0
+                                }}
+                              >
+                                👤
+                              </span>
+                            )}
+                            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                              {rg.FullName}
+                            </span>
+                          </div>
+                          <span style={{ fontSize: '0.78rem', fontWeight: 700, flexShrink: 0 }}>
+                            {isRelSelected ? '✓' : '+'}
+                          </span>
+                        </div>
+                      );
+                    })
+                  ) : (
+                    <div style={{ padding: '0.9rem 0.6rem', textAlign: 'center', fontSize: '0.82rem', color: 'var(--text-muted)' }}>
+                      Bu misafirin kayıtlı ilişkili misafiri bulunmuyor.
+                    </div>
+                  )}
+                </div>
+
+                {/* Footer Quick Select All */}
+                {relatedGuests.length > 1 && hasUnselectedRelated && (
+                  <div style={{ padding: '0.4rem 0.5rem', borderTop: '1px solid var(--border)', background: 'var(--surface-muted)' }}>
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      style={{ width: '100%', padding: '0.35rem 0.6rem', fontSize: '0.8rem' }}
+                      onClick={() => {
+                        setSelectedGuestIds(prev => {
+                          const next = new Set(prev);
+                          relatedGuests.forEach(rg => next.add(rg.GuestID));
+                          return next;
+                        });
+                      }}
+                    >
+                      ✓ Tüm İlişkili Misafirleri İşaretle
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>,
+            document.body
+          );
+        })()}
       </div>
     );
   }
