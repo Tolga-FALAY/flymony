@@ -695,6 +695,30 @@ export default function Gigs() {
     }));
   };
 
+  const moveGuestInTable = (tableName, idxInTable, direction) => {
+    setFormData(prev => {
+      const groupIndices = [];
+      prev.Guests.forEach((g, idx) => {
+        if ((g.TableName || 'Masasız') === tableName) {
+          groupIndices.push(idx);
+        }
+      });
+      const targetPos = idxInTable + direction;
+      if (targetPos < 0 || targetPos >= groupIndices.length) return prev;
+
+      const idxA = groupIndices[idxInTable];
+      const idxB = groupIndices[targetPos];
+      const updatedGuests = [...prev.Guests];
+      const temp = updatedGuests[idxA];
+      updatedGuests[idxA] = updatedGuests[idxB];
+      updatedGuests[idxB] = temp;
+      return {
+        ...prev,
+        Guests: updatedGuests
+      };
+    });
+  };
+
   const handleMoveGuestTable = (guestIndex, targetTableVal) => {
     if (targetTableVal === '__NEW_TABLE__') {
       let maxNum = 0;
@@ -2644,7 +2668,7 @@ export default function Gigs() {
                               🔗 İlişkilendir
                             </button>
                           </div>
-                          {guestsByTable[tName].map(gEntry => {
+                          {guestsByTable[tName].map((gEntry, gIdxInTable, tableGuests) => {
                             const isAnonymous = Boolean(gEntry.IsAnonymous || !gEntry.GuestID);
                             const isGroup = isAnonymous && (Number(gEntry.GuestCount || 1) > 1 || gEntry.FullName === 'Tanımsız Grup');
                             const targetGuest = guests.find(g => Number(g.GuestID || g.id) === Number(gEntry.GuestID));
@@ -2652,7 +2676,7 @@ export default function Gigs() {
 
                             return (
                               <div key={gEntry._idx} style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem', padding: '0.35rem 0', borderBottom: '1px dashed #e2e8f0', fontSize: '0.85rem' }}>
-                                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem' }}>
+                                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.35rem' }}>
                                   {isAnonymous ? (
                                     isGroup ? (
                                       <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flex: 1, minWidth: 0 }}>
@@ -2728,11 +2752,63 @@ export default function Gigs() {
                                     </div>
                                   )}
 
-                                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.25rem', flexShrink: 0 }}>
+                                    {tableGuests.length > 1 && (
+                                      <div style={{ display: 'inline-flex', flexDirection: 'column', gap: '1px', flexShrink: 0 }}>
+                                        <button
+                                          type="button"
+                                          onClick={() => moveGuestInTable(tName, gIdxInTable, -1)}
+                                          disabled={gIdxInTable === 0}
+                                          title="Grup İçinde Yukarı Taşı"
+                                          style={{
+                                            width: '16px',
+                                            height: '10px',
+                                            padding: 0,
+                                            margin: 0,
+                                            lineHeight: 1,
+                                            fontSize: '0.52rem',
+                                            display: 'flex',
+                                            alignItems: 'center',
+                                            justifyContent: 'center',
+                                            border: '1px solid #cbd5e1',
+                                            borderRadius: '3px 3px 0 0',
+                                            background: gIdxInTable === 0 ? '#f1f5f9' : '#ffffff',
+                                            color: gIdxInTable === 0 ? '#cbd5e1' : '#475569',
+                                            cursor: gIdxInTable === 0 ? 'default' : 'pointer'
+                                          }}
+                                        >
+                                          ▲
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => moveGuestInTable(tName, gIdxInTable, 1)}
+                                          disabled={gIdxInTable === tableGuests.length - 1}
+                                          title="Grup İçinde Aşağı Taşı"
+                                          style={{
+                                            width: '16px',
+                                            height: '10px',
+                                            padding: 0,
+                                            margin: 0,
+                                            lineHeight: 1,
+                                            fontSize: '0.52rem',
+                                            display: 'flex',
+                                            alignItems: 'center',
+                                            justifyContent: 'center',
+                                            border: '1px solid #cbd5e1',
+                                            borderRadius: '0 0 3px 3px',
+                                            background: gIdxInTable === tableGuests.length - 1 ? '#f1f5f9' : '#ffffff',
+                                            color: gIdxInTable === tableGuests.length - 1 ? '#cbd5e1' : '#475569',
+                                            cursor: gIdxInTable === tableGuests.length - 1 ? 'default' : 'pointer'
+                                          }}
+                                        >
+                                          ▼
+                                        </button>
+                                      </div>
+                                    )}
                                     <select
                                       value={gEntry.TableName || 'Masa 1'}
                                       onChange={e => handleMoveGuestTable(gEntry._idx, e.target.value)}
-                                      style={{ width: '95px', padding: '1px 4px', fontSize: '0.78rem', height: '22px', margin: 0, borderRadius: '4px', border: '1px solid #cbd5e1', background: '#fff' }}
+                                      style={{ width: '86px', padding: '1px 4px', fontSize: '0.78rem', height: '22px', margin: 0, borderRadius: '4px', border: '1px solid #cbd5e1', background: '#fff' }}
                                       title="Misafirin Masasını Değiştir"
                                     >
                                       {existingTables.map(t => (
