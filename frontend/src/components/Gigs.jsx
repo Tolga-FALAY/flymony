@@ -28,6 +28,7 @@ export default function Gigs() {
   const [fullscreenImage, setFullscreenImage] = useState(null);
   const [fullscreenGuestProfilePic, setFullscreenGuestProfilePic] = useState(null);
   const [copiedPhotoKey, setCopiedPhotoKey] = useState(null);
+  const [gigRelatedMenu, setGigRelatedMenu] = useState(null); // { guestId, tableName, x, y }
 
   const handleCopyPhoto = async (photoSrc, key = 'photo') => {
     const ok = await copyImageToClipboard(photoSrc);
@@ -42,6 +43,89 @@ export default function Gigs() {
   const gigDateInputRef = useRef(null);
   const initialFormSnapshotRef = useRef('');
   const pausedForGuestReturnRef = useRef(false);
+  const gigGuestLongPressTimerRef = useRef(null);
+  const gigGuestLongPressPosRef = useRef(null);
+  const gigGuestLongPressTriggeredRef = useRef(false);
+
+  useEffect(() => {
+    return () => {
+      if (gigGuestLongPressTimerRef.current) clearTimeout(gigGuestLongPressTimerRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!gigRelatedMenu) return;
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape' || e.key === 'Esc') {
+        e.preventDefault();
+        setGigRelatedMenu(null);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [gigRelatedMenu]);
+
+  const openGigRelatedMenuAt = (guestId, tableName, clientX, clientY) => {
+    const sourceGuest = guests.find(g => Number(g.GuestID) === Number(guestId));
+    if (!sourceGuest) return;
+    const menuWidth = 300;
+    const directIds = (sourceGuest.RelatedGuestIDs || []).map(Number);
+    const directSet = new Set(directIds);
+    const indirectSet = new Set();
+    directIds.forEach(dId => {
+      const dg = guests.find(item => Number(item.GuestID) === dId);
+      if (dg && dg.RelatedGuestIDs) {
+        dg.RelatedGuestIDs.forEach(indId => {
+          const n = Number(indId);
+          if (n !== Number(sourceGuest.GuestID) && !directSet.has(n)) {
+            indirectSet.add(n);
+          }
+        });
+      }
+    });
+    const totalCount = directIds.length + indirectSet.size;
+    const estimatedHeight = Math.min(window.innerHeight - 24, 130 + totalCount * 36);
+    const x = Math.min(Math.max(8, clientX), Math.max(8, window.innerWidth - menuWidth - 12));
+    const y = Math.min(Math.max(12, clientY), Math.max(12, window.innerHeight - estimatedHeight - 12));
+    setGigRelatedMenu({ guestId: Number(guestId), tableName: tableName || 'Masa 1', x, y });
+  };
+
+  const handleGigGuestContextMenu = (e, guestId, tableName) => {
+    if (!guestId) return;
+    e.preventDefault();
+    e.stopPropagation();
+    openGigRelatedMenuAt(guestId, tableName, e.clientX, e.clientY);
+  };
+
+  const handleGigGuestTouchStart = (e, guestId, tableName) => {
+    if (!guestId || !e.touches || e.touches.length !== 1) return;
+    const touch = e.touches[0];
+    gigGuestLongPressPosRef.current = { x: touch.clientX, y: touch.clientY };
+    gigGuestLongPressTriggeredRef.current = false;
+    if (gigGuestLongPressTimerRef.current) clearTimeout(gigGuestLongPressTimerRef.current);
+    gigGuestLongPressTimerRef.current = setTimeout(() => {
+      gigGuestLongPressTriggeredRef.current = true;
+      openGigRelatedMenuAt(guestId, tableName, touch.clientX, touch.clientY);
+    }, 450);
+  };
+
+  const handleGigGuestTouchMove = (e) => {
+    if (!gigGuestLongPressTimerRef.current || !gigGuestLongPressPosRef.current || !e.touches || !e.touches[0]) return;
+    const touch = e.touches[0];
+    const dx = Math.abs(touch.clientX - gigGuestLongPressPosRef.current.x);
+    const dy = Math.abs(touch.clientY - gigGuestLongPressPosRef.current.y);
+    if (dx > 10 || dy > 10) {
+      clearTimeout(gigGuestLongPressTimerRef.current);
+      gigGuestLongPressTimerRef.current = null;
+    }
+  };
+
+  const handleGigGuestTouchEnd = () => {
+    if (gigGuestLongPressTimerRef.current) {
+      clearTimeout(gigGuestLongPressTimerRef.current);
+      gigGuestLongPressTimerRef.current = null;
+    }
+  };
 
   const serializeGigFormData = (data) => JSON.stringify({
     VenueID: String(data?.VenueID ?? ''),
@@ -589,6 +673,46 @@ export default function Gigs() {
       Guests: [...prev.Guests, newGuestEntry]
     }));
     setGuestSearchText('');
+  };
+
+  const addGuestsToTable = (guestsToAdd, tableName) => {
+    const list = Array.isArray(guestsToAdd) ? guestsToAdd : [guestsToAdd];
+    const targetTable = tableName || 'Masa 1';
+    setFormData(prev => {
+      const existingIds = new Set(prev.Guests.filter(g => g.GuestID).map(g => Number(g.GuestID)));
+      const newEntries = [];
+      list.forEach(guest => {
+        if (!guest || !guest.GuestID || existingIds.has(Number(guest.GuestID))) return;
+        existingIds.add(Number(guest.GuestID));
+        newEntries.push({
+          GuestID: Number(guest.GuestID),
+          IsAnonymous: 0,
+          TableName: targetTable,
+          Description: '',
+          GuestCount: 1,
+          FullName: guest.FullName,
+          ProfilePicture: guest.ProfilePicture || null
+        });
+      });
+      if (newEntries.length === 0) return prev;
+
+      const updatedGuests = [...prev.Guests];
+      let lastIdxInTable = -1;
+      updatedGuests.forEach((g, idx) => {
+        if ((g.TableName || 'Masasız') === targetTable) {
+          lastIdxInTable = idx;
+        }
+      });
+      if (lastIdxInTable >= 0) {
+        updatedGuests.splice(lastIdxInTable + 1, 0, ...newEntries);
+      } else {
+        updatedGuests.push(...newEntries);
+      }
+      return {
+        ...prev,
+        Guests: updatedGuests
+      };
+    });
   };
 
   const addAnonymousGuestPerson = () => {
@@ -2714,11 +2838,28 @@ export default function Gigs() {
                                       </div>
                                     )
                                   ) : (
-                                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flex: 1, minWidth: 0 }}>
+                                    <div
+                                      style={{
+                                        display: 'flex',
+                                        alignItems: 'center',
+                                        gap: '0.4rem',
+                                        flex: 1,
+                                        minWidth: 0,
+                                        userSelect: 'none',
+                                        WebkitUserSelect: 'none',
+                                        WebkitTouchCallout: 'none'
+                                      }}
+                                      onContextMenu={(e) => handleGigGuestContextMenu(e, gEntry.GuestID, tName)}
+                                      onTouchStart={(e) => handleGigGuestTouchStart(e, gEntry.GuestID, tName)}
+                                      onTouchMove={handleGigGuestTouchMove}
+                                      onTouchEnd={handleGigGuestTouchEnd}
+                                      onTouchCancel={handleGigGuestTouchEnd}
+                                    >
                                       <input
                                         type="checkbox"
                                         checked={!!(selectedGroupGuests[tName] && selectedGroupGuests[tName].has(gEntry.GuestID))}
                                         onChange={() => toggleGroupGuestSelect(tName, gEntry.GuestID)}
+                                        onTouchStart={(e) => e.stopPropagation()}
                                         style={{ margin: 0 }}
                                       />
                                       {displayProfilePicture && (
@@ -2727,11 +2868,17 @@ export default function Gigs() {
                                           alt="Profil"
                                           style={{ width: '24px', height: '24px', borderRadius: '50%', objectFit: 'cover', cursor: 'pointer', flexShrink: 0 }}
                                           onClick={() => setFullscreenGuestProfilePic(displayProfilePicture)}
+                                          onTouchStart={(e) => e.stopPropagation()}
                                           title="Büyük Görseli Aç"
                                         />
                                       )}
                                       <span
                                         onClick={() => {
+                                          if (gigGuestLongPressTriggeredRef.current) {
+                                            gigGuestLongPressTriggeredRef.current = false;
+                                            return;
+                                          }
+                                          setGigRelatedMenu(null);
                                           pausedForGuestReturnRef.current = true;
                                           setIsModalOpen(false);
                                           const currentGigId = editingGig?.GigID || editingGig?.id || formData?.GigID || '__DRAFT__';
@@ -2753,7 +2900,7 @@ export default function Gigs() {
                                           textUnderlineOffset: '2px',
                                           transition: 'color 0.15s ease'
                                         }}
-                                        title={`${gEntry.FullName} misafir kaydını aç ve düzenle`}
+                                        title={`${gEntry.FullName} kaydını aç • İlişkili misafirleri gruba eklemek için sağ tıklayın veya uzun basın`}
                                         onMouseEnter={(e) => { e.currentTarget.style.color = 'var(--primary-strong, #0369a1)'; }}
                                         onMouseLeave={(e) => { e.currentTarget.style.color = 'var(--primary, #0ea5e9)'; }}
                                       >
@@ -5211,6 +5358,254 @@ export default function Gigs() {
         </div>,
         document.body
       )}
+      {/* GIG EDITOR RELATED GUESTS CONTEXT MENU */}
+      {isModalOpen && gigRelatedMenu && (() => {
+        const sourceGuest = guests.find(g => Number(g.GuestID) === Number(gigRelatedMenu.guestId));
+        if (!sourceGuest) return null;
+
+        const targetTable = gigRelatedMenu.tableName || 'Masa 1';
+        const relatedIds = (sourceGuest.RelatedGuestIDs || []).map(Number);
+        const relatedIdSet = new Set(relatedIds);
+        const relatedGuests = relatedIds
+          .map(id => guests.find(g => Number(g.GuestID) === id))
+          .filter(Boolean)
+          .sort((a, b) =>
+            (a.FullName || '').toLocaleLowerCase('tr-TR')
+              .localeCompare((b.FullName || '').toLocaleLowerCase('tr-TR'), 'tr')
+          );
+
+        const indirectIdSet = new Set();
+        relatedGuests.forEach(dg => {
+          (dg.RelatedGuestIDs || []).forEach(indId => {
+            const n = Number(indId);
+            if (n !== Number(sourceGuest.GuestID) && !relatedIdSet.has(n)) {
+              indirectIdSet.add(n);
+            }
+          });
+        });
+        const indirectGuests = Array.from(indirectIdSet)
+          .map(id => guests.find(g => Number(g.GuestID) === id))
+          .filter(Boolean)
+          .sort((a, b) =>
+            (a.FullName || '').toLocaleLowerCase('tr-TR')
+              .localeCompare((b.FullName || '').toLocaleLowerCase('tr-TR'), 'tr')
+          );
+
+        const existingMap = new Map();
+        (formData.Guests || []).forEach(g => {
+          if (g.GuestID) existingMap.set(Number(g.GuestID), g.TableName || 'Masa 1');
+        });
+
+        const addableDirectGuests = relatedGuests.filter(rg => !existingMap.has(Number(rg.GuestID)));
+        const totalRelatedCount = relatedGuests.length + indirectGuests.length;
+
+        const renderGigRelatedRow = (rg) => {
+          const existingTable = existingMap.get(Number(rg.GuestID));
+          const isInThisTable = existingTable === targetTable;
+          const isInOtherTable = Boolean(existingTable && existingTable !== targetTable);
+          const relPicUrl = rg.ProfilePicture ? getUploadsUrl(rg.ProfilePicture) : null;
+
+          return (
+            <div
+              key={rg.GuestID}
+              onClick={() => {
+                if (isInThisTable) return;
+                if (isInOtherTable) {
+                  alert(`${rg.FullName} bu sahnede zaten "${existingTable}" grubunda ekli.`);
+                  return;
+                }
+                addGuestsToTable(rg, targetTable);
+              }}
+              className={`listbox-item ${isInThisTable ? 'selected' : ''}`}
+              style={{
+                padding: '0.34rem 0.55rem',
+                fontSize: '0.86rem',
+                flexShrink: 0,
+                opacity: isInOtherTable ? 0.65 : 1,
+                cursor: isInThisTable ? 'default' : 'pointer'
+              }}
+              title={
+                isInThisTable
+                  ? `Zaten "${targetTable}" grubunda`
+                  : isInOtherTable
+                  ? `Zaten "${existingTable}" grubunda ekli`
+                  : `"${targetTable}" grubuna ekle`
+              }
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flex: 1, minWidth: 0 }}>
+                {relPicUrl ? (
+                  <img
+                    src={relPicUrl}
+                    alt={rg.FullName}
+                    style={{
+                      width: '24px',
+                      height: '24px',
+                      borderRadius: '50%',
+                      objectFit: 'cover',
+                      flexShrink: 0,
+                      border: isInThisTable ? '1.5px solid rgba(255,255,255,0.85)' : '1px solid var(--border-strong)'
+                    }}
+                  />
+                ) : (
+                  <span
+                    style={{
+                      width: '24px',
+                      height: '24px',
+                      borderRadius: '50%',
+                      background: isInThisTable ? 'rgba(255,255,255,0.22)' : '#e2e8f0',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      fontSize: '0.68rem',
+                      flexShrink: 0
+                    }}
+                  >
+                    👤
+                  </span>
+                )}
+                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {rg.FullName}
+                </span>
+              </div>
+              {isInThisTable ? (
+                <span style={{ fontSize: '0.75rem', fontWeight: 700, flexShrink: 0 }}>✓</span>
+              ) : isInOtherTable ? (
+                <span style={{ fontSize: '0.7rem', fontWeight: 600, color: 'var(--text-muted)', flexShrink: 0 }}>📍 {existingTable}</span>
+              ) : (
+                <span style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--primary-strong)', flexShrink: 0 }}>+</span>
+              )}
+            </div>
+          );
+        };
+
+        return createPortal(
+          <div
+            style={{
+              position: 'fixed',
+              inset: 0,
+              zIndex: 2450
+            }}
+            onClick={() => setGigRelatedMenu(null)}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              setGigRelatedMenu(null);
+            }}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              onContextMenu={(e) => e.stopPropagation()}
+              style={{
+                position: 'fixed',
+                top: `${gigRelatedMenu.y}px`,
+                left: `${gigRelatedMenu.x}px`,
+                width: '300px',
+                maxHeight: `calc(100vh - ${Math.max(24, gigRelatedMenu.y + 12)}px)`,
+                background: 'var(--surface, #ffffff)',
+                border: '1px solid var(--border-strong, #cbd5e1)',
+                borderRadius: '12px',
+                boxShadow: '0 14px 36px -8px rgba(15, 39, 66, 0.28), 0 4px 12px rgba(15, 39, 66, 0.12)',
+                display: 'flex',
+                flexDirection: 'column',
+                overflow: 'hidden',
+                animation: 'fadeIn 0.12s ease-out'
+              }}
+            >
+              {/* Header */}
+              <div
+                style={{
+                  padding: '0.55rem 0.75rem',
+                  borderBottom: '1px solid var(--border)',
+                  background: 'var(--surface-muted, #f4f8fd)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: '0.5rem',
+                  flexShrink: 0
+                }}
+              >
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--primary-strong)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                    🔗 {sourceGuest.FullName}
+                  </div>
+                  <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+                    📍 {targetTable} grubuna ekle ({relatedGuests.length}{indirectGuests.length > 0 ? ` + ${indirectGuests.length} dolaylı` : ''})
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setGigRelatedMenu(null)}
+                  title="Kapat"
+                  style={{
+                    width: '24px',
+                    height: '24px',
+                    borderRadius: '50%',
+                    border: '1px solid var(--border)',
+                    background: 'var(--surface)',
+                    color: 'var(--text-muted)',
+                    cursor: 'pointer',
+                    fontSize: '1rem',
+                    lineHeight: 1,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    flexShrink: 0
+                  }}
+                >
+                  &times;
+                </button>
+              </div>
+
+              {/* List */}
+              <div style={{ overflowY: 'auto', WebkitOverflowScrolling: 'touch', minHeight: 0, padding: '0.35rem', display: 'flex', flexDirection: 'column', gap: '0.18rem', flex: 1 }}>
+                {totalRelatedCount > 0 ? (
+                  <>
+                    {relatedGuests.map(renderGigRelatedRow)}
+                    {indirectGuests.length > 0 && (
+                      <>
+                        <div
+                          style={{
+                            fontSize: '0.7rem',
+                            fontWeight: 700,
+                            textTransform: 'uppercase',
+                            letterSpacing: '0.04em',
+                            color: 'var(--text-muted)',
+                            padding: '0.45rem 0.5rem 0.2rem',
+                            marginTop: relatedGuests.length > 0 ? '0.25rem' : 0,
+                            borderTop: relatedGuests.length > 0 ? '1px dashed var(--border-strong)' : 'none',
+                            flexShrink: 0
+                          }}
+                        >
+                          Bağlantılı / Dolaylı İlişkiler ({indirectGuests.length})
+                        </div>
+                        {indirectGuests.map(renderGigRelatedRow)}
+                      </>
+                    )}
+                  </>
+                ) : (
+                  <div style={{ padding: '0.9rem 0.6rem', textAlign: 'center', fontSize: '0.82rem', color: 'var(--text-muted)' }}>
+                    Bu misafirin kayıtlı ilişkili misafiri bulunmuyor.
+                  </div>
+                )}
+              </div>
+
+              {/* Footer Quick Add All */}
+              {addableDirectGuests.length > 1 && (
+                <div style={{ padding: '0.4rem 0.5rem', borderTop: '1px solid var(--border)', background: 'var(--surface-muted)', flexShrink: 0 }}>
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    style={{ width: '100%', padding: '0.35rem 0.6rem', fontSize: '0.8rem' }}
+                    onClick={() => addGuestsToTable(addableDirectGuests, targetTable)}
+                  >
+                    + Tüm İlişkili Misafirleri Gruba Ekle ({addableDirectGuests.length})
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>,
+          document.body
+        );
+      })()}
     </section>
   );
 }
