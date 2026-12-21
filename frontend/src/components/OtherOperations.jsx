@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { api } from '../api';
 import store from '../store';
+import { getUploadsUrl, copyImageToClipboard } from '../utils/chordUtils';
 
 export default function OtherOperations() {
   const [currentView, setCurrentView] = useState('home'); // 'home' or 'bulk-photo'
@@ -10,15 +12,29 @@ export default function OtherOperations() {
   const [guestSearch, setGuestSearch] = useState('');
   const [isSaving, setIsSaving] = useState(false);
   const [showOnlySelected, setShowOnlySelected] = useState(false);
+  const [fullscreenProfilePic, setFullscreenProfilePic] = useState(null);
+  const [isProfilePicCopied, setIsProfilePicCopied] = useState(false);
 
   const cameraInputRef = useRef(null);
   const browseInputRef = useRef(null);
 
+  useEffect(() => {
+    if (!fullscreenProfilePic) return;
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape' || e.key === 'Esc') {
+        e.preventDefault();
+        setFullscreenProfilePic(null);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [fullscreenProfilePic]);
 
   // Global paste handler for images when in bulk photo panel
   useEffect(() => {
     const handleGlobalPaste = async (event) => {
       if (currentView !== 'bulk-photo') return;
+      if (document.querySelector('.modal-overlay')) return;
       if (document.activeElement && document.activeElement.name === 'guestSearch') {
         return;
       }
@@ -189,6 +205,10 @@ export default function OtherOperations() {
           FirstName:      guest.FirstName,
           LastName:       guest.LastName,
           PhoneNumber:    guest.PhoneNumber,
+          City:           guest.City || '',
+          CityTR:         guest.CityTR || '',
+          SchoolID:       guest.SchoolID || null,
+          DepartmentID:   guest.DepartmentID || null,
           InstagramLink:  guest.InstagramLink,
           Notes:          guest.Notes,
           ProfilePicture: guest.ProfilePicture,
@@ -196,10 +216,13 @@ export default function OtherOperations() {
           BirthDateMonth: guest.BirthDateMonth,
           BirthDateYear:  guest.BirthDateYear,
           Photos:         updatedPhotos,
-          RelatedGuestIDs: guest.RelatedGuestIDs || []
-        }).then(() => {
+          RelatedGuestIDs: guest.RelatedGuestIDs || [],
+          IsMusician:     guest.IsMusician ? 1 : 0
+        }).then((res) => {
+          const finalPhotos = res?.Photos || updatedPhotos;
+          const finalPic = res?.ProfilePicture || guest.ProfilePicture;
           // Store'u güncelle — Firestore okuma YOK
-          store.updateGuest(guestId, { ...guest, Photos: updatedPhotos });
+          store.updateGuest(guestId, { ...guest, ProfilePicture: finalPic, Photos: finalPhotos });
         });
       });
 
@@ -331,16 +354,87 @@ export default function OtherOperations() {
                 </button>
               </div>
               <div className="listbox-container" style={{ flex: 1, minHeight: '200px', maxHeight: '300px' }}>
-                {filteredGuests.map(g => (
-                  <div 
-                    key={g.GuestID} 
-                    className={`listbox-item ${selectedGuestIds.has(g.GuestID) ? 'selected' : ''}`} 
-                    onClick={() => toggleGuestSelection(g.GuestID)}
-                  >
-                    <span>{g.FullName}</span>
-                    {selectedGuestIds.has(g.GuestID) && <span style={{ fontSize: '0.8rem' }}>✓</span>}
-                  </div>
-                ))}
+                {filteredGuests.map(g => {
+                  const isSelected = selectedGuestIds.has(g.GuestID);
+                  const profilePicUrl = g.ProfilePicture ? getUploadsUrl(g.ProfilePicture) : null;
+                  return (
+                    <div 
+                      key={g.GuestID} 
+                      className={`listbox-item ${isSelected ? 'selected' : ''}`} 
+                      onClick={() => toggleGuestSelection(g.GuestID)}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flex: 1, minWidth: 0 }}>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            window.dispatchEvent(new CustomEvent('open-guest-modal-from-external', { detail: { guest: g } }));
+                          }}
+                          title={`${g.FullName} kaydını düzenle`}
+                          style={{
+                            width: '24px',
+                            height: '24px',
+                            minWidth: '24px',
+                            padding: 0,
+                            margin: 0,
+                            borderRadius: '6px',
+                            border: isSelected ? '1px solid rgba(255, 255, 255, 0.45)' : '1px solid var(--border-strong)',
+                            background: isSelected ? 'rgba(255, 255, 255, 0.2)' : 'var(--surface-muted)',
+                            color: isSelected ? '#ffffff' : 'var(--text-main)',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            fontSize: '0.78rem',
+                            cursor: 'pointer',
+                            flexShrink: 0,
+                            lineHeight: 1
+                          }}
+                        >
+                          ✏️
+                        </button>
+                        {profilePicUrl ? (
+                          <img
+                            src={profilePicUrl}
+                            alt={g.FullName}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setIsProfilePicCopied(false);
+                              setFullscreenProfilePic(profilePicUrl);
+                            }}
+                            title="Profil fotoğrafını büyüt"
+                            style={{
+                              width: '26px',
+                              height: '26px',
+                              borderRadius: '50%',
+                              objectFit: 'cover',
+                              cursor: 'zoom-in',
+                              flexShrink: 0,
+                              border: isSelected ? '1.5px solid rgba(255, 255, 255, 0.85)' : '1.5px solid var(--border-strong)'
+                            }}
+                          />
+                        ) : (
+                          <span
+                            style={{
+                              width: '26px',
+                              height: '26px',
+                              borderRadius: '50%',
+                              background: isSelected ? 'rgba(255, 255, 255, 0.22)' : '#e2e8f0',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              fontSize: '0.72rem',
+                              flexShrink: 0
+                            }}
+                          >
+                            👤
+                          </span>
+                        )}
+                        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{g.FullName}</span>
+                      </div>
+                      {isSelected && <span style={{ fontSize: '0.8rem', flexShrink: 0 }}>✓</span>}
+                    </div>
+                  );
+                })}
                 {filteredGuests.length === 0 && (
                   <div style={{ color: 'var(--text-muted)', fontSize: '0.9rem', padding: '0.5rem' }}>Misafir bulunamadı.</div>
                 )}
@@ -355,6 +449,107 @@ export default function OtherOperations() {
             {isSaving ? 'Kaydediliyor...' : 'Fotoğrafları Kaydet'}
           </button>
         </div>
+
+        {fullscreenProfilePic && createPortal(
+          <div
+            className="modal-overlay"
+            style={{
+              backgroundColor: 'rgba(15, 23, 42, 0.92)',
+              zIndex: 2500,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              backdropFilter: 'blur(8px)',
+              cursor: 'zoom-out',
+              padding: '16px'
+            }}
+            onClick={() => setFullscreenProfilePic(null)}
+          >
+            <div
+              style={{
+                position: 'relative',
+                maxWidth: '94vw',
+                maxHeight: '94vh',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                cursor: 'default'
+              }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <button
+                type="button"
+                onClick={async () => {
+                  const ok = await copyImageToClipboard(fullscreenProfilePic);
+                  if (ok) {
+                    setIsProfilePicCopied(true);
+                    setTimeout(() => setIsProfilePicCopied(false), 2000);
+                  }
+                }}
+                style={{
+                  position: 'absolute',
+                  top: '-45px',
+                  right: '48px',
+                  background: isProfilePicCopied ? '#10b981' : 'rgba(255, 255, 255, 0.2)',
+                  border: '1px solid rgba(255, 255, 255, 0.25)',
+                  color: '#fff',
+                  fontSize: '0.85rem',
+                  fontWeight: 700,
+                  height: '38px',
+                  padding: '0 0.85rem',
+                  borderRadius: '20px',
+                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '0.35rem',
+                  lineHeight: 1,
+                  boxShadow: '0 4px 12px rgba(0,0,0,0.3)'
+                }}
+                title="Fotoğrafı Panoya Kopyala"
+              >
+                {isProfilePicCopied ? '✅ Kopyalandı!' : '📋 Kopyala'}
+              </button>
+              <button
+                type="button"
+                className="close-btn"
+                onClick={() => setFullscreenProfilePic(null)}
+                title="Kapat (ESC)"
+                style={{
+                  position: 'absolute',
+                  top: '-45px',
+                  right: '0px',
+                  background: 'rgba(255, 255, 255, 0.2)',
+                  border: 'none',
+                  color: '#fff',
+                  fontSize: '1.75rem',
+                  width: '40px',
+                  height: '40px',
+                  borderRadius: '50%',
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  lineHeight: 1,
+                  boxShadow: '0 4px 12px rgba(0,0,0,0.3)'
+                }}
+              >
+                &times;
+              </button>
+              <img
+                src={fullscreenProfilePic}
+                alt="Profil Büyük Görünüm"
+                style={{
+                  maxWidth: '92vw',
+                  maxHeight: '88vh',
+                  objectFit: 'contain',
+                  borderRadius: '12px',
+                  boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.7)'
+                }}
+              />
+            </div>
+          </div>,
+          document.body
+        )}
       </div>
     );
   }
