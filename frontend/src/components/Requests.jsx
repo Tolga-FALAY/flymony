@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { api } from '../api';
 import store from '../store';
 import { hasLyricsContent } from '../utils/chordUtils';
@@ -58,6 +58,17 @@ export default function Requests() {
   const [guestSearch, setGuestSearch] = useState('');
   const [selectedGuestId, setSelectedGuestId] = useState('');
   const [songSearch, setSongSearch] = useState('');
+  const initialFormSnapshotRef = useRef('');
+
+  const serializeRequestFormData = (data) => JSON.stringify({
+    SongID: String(data?.SongID ?? ''),
+    GuestIDs: (data?.GuestIDs || []).map(String),
+    Status: String(data?.Status ?? ''),
+    Link: String(data?.Link ?? ''),
+    Vardi: Boolean(data?.Vardi),
+    Notes: String(data?.Notes ?? ''),
+    StatusChangeDate: String(data?.StatusChangeDate ?? '')
+  });
 
 
 
@@ -95,9 +106,10 @@ export default function Requests() {
   };
 
   const openModal = (req = null) => {
+    let initialData;
     if (req) {
       setEditingRequest(req);
-      setFormData({
+      initialData = {
         SongID: String(req.SongID),
         GuestIDs: (req.GuestIDs || []).map(String),
         Status: req.Status || (store.statuses[0] ? store.statuses[0].StatusName : 'Kayıtlı'),
@@ -105,7 +117,7 @@ export default function Requests() {
         Vardi: req.Vardi ? true : false,
         Notes: req.Notes || '',
         StatusChangeDate: req.StatusChangeDate || ''
-      });
+      };
       // Prepopulate search inputs so they are selected/visible
       const selectedSong = songs.find(s => s.SongID === req.SongID);
       if (selectedSong) {
@@ -114,10 +126,12 @@ export default function Requests() {
       setGuestSearch('');
     } else {
       setEditingRequest(null);
-      setFormData({ SongID: '', GuestIDs: [], Status: store.statuses[0] ? store.statuses[0].StatusName : 'Kayıtlı', Link: '', Vardi: false, Notes: '', StatusChangeDate: '' });
+      initialData = { SongID: '', GuestIDs: [], Status: store.statuses[0] ? store.statuses[0].StatusName : 'Kayıtlı', Link: '', Vardi: false, Notes: '', StatusChangeDate: '' };
       setGuestSearch('');
       setSongSearch('');
     }
+    setFormData(initialData);
+    initialFormSnapshotRef.current = serializeRequestFormData(initialData);
     setIsModalOpen(true);
   };
 
@@ -127,6 +141,15 @@ export default function Requests() {
     setGuestSearch('');
     setSongSearch('');
     setSelectedGuestId('');
+  };
+
+  const handleRequestCloseModal = () => {
+    if (serializeRequestFormData(formData) !== initialFormSnapshotRef.current) {
+      if (!window.confirm('Kaydetmeden çıkmak ister misiniz?')) {
+        return;
+      }
+    }
+    closeModal();
   };
 
 
@@ -664,7 +687,7 @@ export default function Requests() {
           <div className="modal-content">
             <div className="modal-header">
               <h2>{editingRequest ? 'İstek Düzenle' : 'Yeni İstek'}</h2>
-              <button className="close-btn" onClick={closeModal}>&times;</button>
+              <button type="button" className="close-btn" onClick={handleRequestCloseModal}>&times;</button>
             </div>
             <form onSubmit={handleSubmit}>
               <div className="form-group">
@@ -1023,7 +1046,7 @@ export default function Requests() {
                   )}
                 </div>
                 <div style={{ display: 'flex', gap: '0.5rem' }}>
-                  <button type="button" className="btn btn-outline" onClick={closeModal}>İptal</button>
+                  <button type="button" className="btn btn-outline" onClick={handleRequestCloseModal}>İptal</button>
                   <button type="submit" className="btn btn-primary">Kaydet</button>
                 </div>
               </div>

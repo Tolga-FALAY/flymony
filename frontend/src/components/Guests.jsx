@@ -101,6 +101,7 @@ export default function Guests() {
   // Filter States
   const [filterName, setFilterName] = useState('');
   const [filterCity, setFilterCity] = useState('');
+  const [filterSchoolDept, setFilterSchoolDept] = useState('');
   const [filterNotes, setFilterNotes] = useState('');
   const [filterBirthMonth, setFilterBirthMonth] = useState('');
   const [filterIsMusician, setFilterIsMusician] = useState(false);
@@ -108,6 +109,7 @@ export default function Guests() {
   const clearAllFilters = () => {
     setFilterName('');
     setFilterCity('');
+    setFilterSchoolDept('');
     setFilterNotes('');
     setFilterBirthMonth('');
     setFilterIsMusician(false);
@@ -165,6 +167,26 @@ export default function Guests() {
   const profileBrowseInputRef = useRef(null);
   const galleryCameraInputRef = useRef(null);
   const galleryBrowseInputRef = useRef(null);
+  const initialFormSnapshotRef = useRef('');
+
+  const serializeGuestFormData = (data) => JSON.stringify({
+    FirstName: String(data?.FirstName ?? ''),
+    LastName: String(data?.LastName ?? ''),
+    PhoneNumber: String(data?.PhoneNumber ?? ''),
+    City: String(data?.City ?? ''),
+    CityTR: String(data?.CityTR ?? ''),
+    SchoolID: String(data?.SchoolID ?? ''),
+    DepartmentID: String(data?.DepartmentID ?? ''),
+    InstagramLink: String(data?.InstagramLink ?? ''),
+    Notes: String(data?.Notes ?? ''),
+    ProfilePicture: String(data?.ProfilePicture ?? ''),
+    BirthDateDay: String(data?.BirthDateDay ?? ''),
+    BirthDateMonth: String(data?.BirthDateMonth ?? ''),
+    BirthDateYear: String(data?.BirthDateYear ?? ''),
+    Photos: data?.Photos || [],
+    RelatedGuestIDs: (data?.RelatedGuestIDs || []).map(String),
+    IsMusician: Boolean(data?.IsMusician)
+  });
 
   useEffect(() => {
     const syncFromStore = () => {
@@ -261,9 +283,10 @@ export default function Guests() {
   const openModal = (guest = null) => {
     setRelationSearch('');
     setSelectedRelationId('');
+    let initialData;
     if (guest) {
       setEditingGuest(guest);
-      setFormData({
+      initialData = {
         FirstName: guest.FirstName,
         LastName: guest.LastName,
         PhoneNumber: guest.PhoneNumber || '',
@@ -280,10 +303,10 @@ export default function Guests() {
         Photos: guest.Photos || [],
         RelatedGuestIDs: (guest.RelatedGuestIDs || []).map(String),
         IsMusician: guest.IsMusician ? true : false
-      });
+      };
     } else {
       setEditingGuest(null);
-      setFormData({
+      initialData = {
         FirstName: '',
         LastName: '',
         PhoneNumber: '',
@@ -300,8 +323,10 @@ export default function Guests() {
         Photos: [],
         RelatedGuestIDs: [],
         IsMusician: false
-      });
+      };
     }
+    setFormData(initialData);
+    initialFormSnapshotRef.current = serializeGuestFormData(initialData);
     setIsModalOpen(true);
   };
 
@@ -373,6 +398,15 @@ export default function Guests() {
       setReturnGigId(null);
       window.dispatchEvent(new CustomEvent('open-gig-from-guest', { detail: { gigId: gigToReturn } }));
     }
+  };
+
+  const handleRequestCloseModal = () => {
+    if (serializeGuestFormData(formData) !== initialFormSnapshotRef.current) {
+      if (!window.confirm('Kaydetmeden çıkmak ister misiniz?')) {
+        return;
+      }
+    }
+    closeModal();
   };
 
   const handleChange = (e) => {
@@ -913,6 +947,24 @@ export default function Guests() {
       }
     }
 
+    // 2b. School / Department filter
+    if (filterSchoolDept && filterSchoolDept.trim()) {
+      const searchSchoolDept = filterSchoolDept.trim().toLocaleLowerCase('tr-TR');
+      const schoolName = (
+        guest.SchoolName ||
+        (guest.SchoolID ? schools.find(s => Number(s.SchoolID) === Number(guest.SchoolID))?.SchoolName : '') ||
+        ''
+      ).toLocaleLowerCase('tr-TR');
+      const departmentName = (
+        guest.DepartmentName ||
+        (guest.DepartmentID ? departments.find(d => Number(d.DepartmentID) === Number(guest.DepartmentID))?.DepartmentName : '') ||
+        ''
+      ).toLocaleLowerCase('tr-TR');
+      if (!schoolName.includes(searchSchoolDept) && !departmentName.includes(searchSchoolDept)) {
+        return false;
+      }
+    }
+
     // 3. Notes filter
     if (filterNotes) {
       const searchNotes = filterNotes.toLocaleLowerCase('tr-TR');
@@ -976,6 +1028,17 @@ export default function Guests() {
               placeholder="Şehir ara..." 
               value={filterCity}
               onChange={(e) => setFilterCity(e.target.value)}
+            />
+          </div>
+
+          <div className="filter-item">
+            <label htmlFor="filterGuestSchoolDeptReact">Okul / Bölüm</label>
+            <input 
+              type="text" 
+              id="filterGuestSchoolDeptReact" 
+              placeholder="Okul veya bölüm ara..." 
+              value={filterSchoolDept}
+              onChange={(e) => setFilterSchoolDept(e.target.value)}
             />
           </div>
           
@@ -1213,7 +1276,7 @@ export default function Guests() {
           <div className="modal-content" style={{maxWidth: '650px', maxHeight: '90vh', overflowY: 'auto'}}>
             <div className="modal-header">
               <h2>{editingGuest ? 'Misafir Düzenle' : 'Yeni Misafir Ekle'}</h2>
-              <button className="close-btn" onClick={closeModal}>&times;</button>
+              <button type="button" className="close-btn" onClick={handleRequestCloseModal}>&times;</button>
             </div>
             <form onSubmit={handleSubmit}>
               <div style={{display: 'flex', gap: '1.5rem', flexWrap: 'wrap', marginBottom: '0'}}>
@@ -1800,7 +1863,7 @@ export default function Guests() {
                   {editingGuest ? renderRegistrationMeta(editingGuest.CreatedAt) : ''}
                 </div>
                 <div style={{ display: 'flex', gap: '0.5rem' }}>
-                  <button type="button" className="btn btn-outline" onClick={closeModal}>İptal</button>
+                  <button type="button" className="btn btn-outline" onClick={handleRequestCloseModal}>İptal</button>
                   <button type="submit" className="btn btn-primary">Kaydet</button>
                 </div>
               </div>

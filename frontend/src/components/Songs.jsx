@@ -45,8 +45,28 @@ export default function Songs() {
 
   const globalAudioRef = useRef(null);
   const editorRef = useRef(null);
+  const initialFormSnapshotRef = useRef('');
   // Chord Images List State (For Editing/Adding Multiple Chord Pages)
   const [chordImagesList, setChordImagesList] = useState([]); // [{ id, path?, data?, url }]
+
+  const serializeSongFormData = (data, chords) => JSON.stringify({
+    SongTitle: String(data?.SongTitle ?? ''),
+    SongYear: String(data?.SongYear ?? ''),
+    Lyrics: String(data?.Lyrics ?? ''),
+    AudioPath: String(data?.AudioPath ?? ''),
+    AudioData: String(data?.AudioData ?? ''),
+    OriginalKey: String(data?.OriginalKey ?? ''),
+    ArtistIDs: (data?.ArtistIDs || []).map(String),
+    LanguageID: String(data?.LanguageID ?? ''),
+    Notes: String(data?.Notes ?? ''),
+    GenreIDs: (data?.GenreIDs || []).map(Number),
+    CategoryIDs: (data?.CategoryIDs || []).map(Number),
+    EmotionIDs: (data?.EmotionIDs || []).map(Number),
+    FavLike: Boolean(data?.FavLike),
+    FavAcclaim: Boolean(data?.FavAcclaim),
+    FavRequest: Boolean(data?.FavRequest),
+    ChordImages: (chords || []).map(item => String(item.data || item.path || ''))
+  });
 
   const clearAllFilters = () => {
     setFilterSong('');
@@ -207,9 +227,11 @@ export default function Songs() {
   }, [isModalOpen]);
 
   const openModal = (song = null) => {
+    let initialData;
+    let initialChords = [];
     if (song) {
       setEditingSong(song);
-      setFormData({
+      initialData = {
         SongTitle: song.SongTitle,
         Duration: '',
         SongYear: song.SongYear || '',
@@ -228,7 +250,7 @@ export default function Songs() {
         FavLike: Boolean(song.FavLike),
         FavAcclaim: Boolean(song.FavAcclaim),
         FavRequest: Boolean(song.FavRequest)
-      });
+      };
       if (song.AudioPath) {
         setAudioPreviewUrl(getUploadsUrl(song.AudioPath));
       } else {
@@ -237,11 +259,11 @@ export default function Songs() {
       const existingImages = Array.isArray(song.ChordImages) && song.ChordImages.length > 0
         ? song.ChordImages
         : (song.ChordImagePath ? [song.ChordImagePath] : []);
-      setChordImagesList(existingImages.map((path, idx) => ({
+      initialChords = existingImages.map((path, idx) => ({
         id: `existing_${idx}_${Date.now()}`,
         path: path,
         url: getUploadsUrl(path)
-      })));
+      }));
       setTimeout(() => {
         if (editorRef.current) {
           editorRef.current.innerHTML = song.Lyrics || '';
@@ -251,15 +273,18 @@ export default function Songs() {
       setEditingSong(null);
       const turkishLang = store.languages.find(l => l.LanguageName === 'Türkçe');
       const defaultLangId = turkishLang ? String(turkishLang.LanguageID) : '';
-      setFormData({ SongTitle: '', Duration: '', SongYear: '', Lyrics: '', AudioPath: '', AudioData: '', OriginalKey: '', ChordImagePath: '', ChordImageData: '', ArtistIDs: [], LanguageID: defaultLangId, Notes: '', GenreIDs: [], CategoryIDs: [], EmotionIDs: [], FavLike: false, FavAcclaim: false, FavRequest: false });
+      initialData = { SongTitle: '', Duration: '', SongYear: '', Lyrics: '', AudioPath: '', AudioData: '', OriginalKey: '', ChordImagePath: '', ChordImageData: '', ArtistIDs: [], LanguageID: defaultLangId, Notes: '', GenreIDs: [], CategoryIDs: [], EmotionIDs: [], FavLike: false, FavAcclaim: false, FavRequest: false };
       setAudioPreviewUrl('');
-      setChordImagesList([]);
+      initialChords = [];
       setTimeout(() => {
         if (editorRef.current) {
           editorRef.current.innerHTML = '';
         }
       }, 50);
     }
+    setFormData(initialData);
+    setChordImagesList(initialChords);
+    initialFormSnapshotRef.current = serializeSongFormData(initialData, initialChords);
     setIsModalOpen(true);
   };
 
@@ -280,6 +305,15 @@ export default function Songs() {
     if (typeof window.onSongCreated === 'function') {
       window.onSongCreated = null;
     }
+  };
+
+  const handleRequestCloseModal = () => {
+    if (serializeSongFormData(formData, chordImagesList) !== initialFormSnapshotRef.current) {
+      if (!window.confirm('Kaydetmeden çıkmak ister misiniz?')) {
+        return;
+      }
+    }
+    closeModal();
   };
 
   const handleChordImageUpload = async (e) => {
@@ -1076,7 +1110,7 @@ export default function Songs() {
           <div className="modal-content">
             <div className="modal-header">
               <h2>{editingSong ? 'Şarkı Düzenle' : 'Yeni Şarkı Ekle'}</h2>
-              <button className="close-btn" onClick={closeModal}>&times;</button>
+              <button type="button" className="close-btn" onClick={handleRequestCloseModal}>&times;</button>
             </div>
             <form onSubmit={handleSubmit}>
               <div className="form-group">
@@ -1695,7 +1729,7 @@ export default function Songs() {
                   {editingSong && editingSong.CreatedAt && editingSong.CreatedAt !== '' ? `Kayıt Tarihi: ${new Date(editingSong.CreatedAt).toLocaleString('tr-TR')}` : (editingSong ? 'Kayıt tarihi bilinmiyor' : '')}
                 </div>
                 <div style={{ display: 'flex', gap: '0.5rem' }}>
-                  <button type="button" className="btn btn-outline" onClick={closeModal}>İptal</button>
+                  <button type="button" className="btn btn-outline" onClick={handleRequestCloseModal}>İptal</button>
                   <button type="submit" className="btn btn-primary">Kaydet</button>
                 </div>
               </div>
