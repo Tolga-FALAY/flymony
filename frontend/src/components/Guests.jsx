@@ -101,13 +101,14 @@ export default function Guests() {
     if (!listRelatedMenu) return;
     const handleKeyDown = (e) => {
       if (e.key === 'Escape' || e.key === 'Esc') {
+        if (fullscreenImage) return;
         e.preventDefault();
         setListRelatedMenu(null);
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [listRelatedMenu]);
+  }, [listRelatedMenu, fullscreenImage]);
 
   const openListRelatedMenuAt = (guest, clientX, clientY) => {
     if (!guest) return;
@@ -2199,7 +2200,7 @@ export default function Guests() {
           className="modal-overlay" 
           style={{ 
             backgroundColor: 'rgba(15, 23, 42, 0.92)', 
-            zIndex: 2000, 
+            zIndex: 2600, 
             display: 'flex', 
             alignItems: 'center', 
             justifyContent: 'center',
@@ -2464,11 +2465,17 @@ export default function Guests() {
                   <img
                     src={relPicUrl}
                     alt={rg.FullName}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setFullscreenImage(relPicUrl);
+                    }}
+                    title="Fotoğrafı büyüt"
                     style={{
                       width: '24px',
                       height: '24px',
                       borderRadius: '50%',
                       objectFit: 'cover',
+                      cursor: 'zoom-in',
                       flexShrink: 0,
                       border: '1px solid var(--border-strong)'
                     }}

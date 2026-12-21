@@ -54,16 +54,21 @@ export default function Gigs() {
   }, []);
 
   useEffect(() => {
-    if (!gigRelatedMenu) return;
+    if (!gigRelatedMenu && !fullscreenGuestProfilePic) return;
     const handleKeyDown = (e) => {
       if (e.key === 'Escape' || e.key === 'Esc') {
-        e.preventDefault();
-        setGigRelatedMenu(null);
+        if (fullscreenGuestProfilePic) {
+          e.preventDefault();
+          setFullscreenGuestProfilePic(null);
+        } else if (gigRelatedMenu) {
+          e.preventDefault();
+          setGigRelatedMenu(null);
+        }
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [gigRelatedMenu]);
+  }, [gigRelatedMenu, fullscreenGuestProfilePic]);
 
   const openGigRelatedMenuAt = (guestId, tableName, clientX, clientY) => {
     const sourceGuest = guests.find(g => Number(g.GuestID) === Number(guestId));
@@ -5437,11 +5442,17 @@ export default function Gigs() {
                   <img
                     src={relPicUrl}
                     alt={rg.FullName}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setFullscreenGuestProfilePic(relPicUrl);
+                    }}
+                    title="Fotoğrafı büyüt"
                     style={{
                       width: '24px',
                       height: '24px',
                       borderRadius: '50%',
                       objectFit: 'cover',
+                      cursor: 'zoom-in',
                       flexShrink: 0,
                       border: isInThisTable ? '1.5px solid rgba(255,255,255,0.85)' : '1px solid var(--border-strong)'
                     }}
