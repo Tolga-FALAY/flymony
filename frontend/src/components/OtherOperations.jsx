@@ -18,6 +18,15 @@ export default function OtherOperations() {
 
   const cameraInputRef = useRef(null);
   const browseInputRef = useRef(null);
+  const longPressTimerRef = useRef(null);
+  const longPressStartPosRef = useRef(null);
+  const longPressTriggeredRef = useRef(false);
+
+  useEffect(() => {
+    return () => {
+      if (longPressTimerRef.current) clearTimeout(longPressTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     if (!fullscreenProfilePic && !relatedMenu) return;
@@ -32,14 +41,48 @@ export default function OtherOperations() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [fullscreenProfilePic, relatedMenu]);
 
+  const openRelatedMenuAt = (guest, clientX, clientY) => {
+    const menuWidth = 285;
+    const menuMaxHeight = 360;
+    const x = Math.min(Math.max(8, clientX), Math.max(8, window.innerWidth - menuWidth - 12));
+    const y = Math.min(Math.max(8, clientY), Math.max(8, window.innerHeight - menuMaxHeight - 12));
+    setRelatedMenu({ guestId: guest.GuestID, x, y });
+  };
+
   const handleGuestContextMenu = (e, guest) => {
     e.preventDefault();
     e.stopPropagation();
-    const menuWidth = 285;
-    const menuMaxHeight = 360;
-    const x = Math.min(e.clientX, Math.max(8, window.innerWidth - menuWidth - 12));
-    const y = Math.min(e.clientY, Math.max(8, window.innerHeight - menuMaxHeight - 12));
-    setRelatedMenu({ guestId: guest.GuestID, x, y });
+    openRelatedMenuAt(guest, e.clientX, e.clientY);
+  };
+
+  const handleGuestTouchStart = (e, guest) => {
+    if (!e.touches || e.touches.length !== 1) return;
+    const touch = e.touches[0];
+    longPressStartPosRef.current = { x: touch.clientX, y: touch.clientY };
+    longPressTriggeredRef.current = false;
+    if (longPressTimerRef.current) clearTimeout(longPressTimerRef.current);
+    longPressTimerRef.current = setTimeout(() => {
+      longPressTriggeredRef.current = true;
+      openRelatedMenuAt(guest, touch.clientX, touch.clientY);
+    }, 450);
+  };
+
+  const handleGuestTouchMove = (e) => {
+    if (!longPressTimerRef.current || !longPressStartPosRef.current || !e.touches || !e.touches[0]) return;
+    const touch = e.touches[0];
+    const dx = Math.abs(touch.clientX - longPressStartPosRef.current.x);
+    const dy = Math.abs(touch.clientY - longPressStartPosRef.current.y);
+    if (dx > 10 || dy > 10) {
+      clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+  };
+
+  const handleGuestTouchEnd = () => {
+    if (longPressTimerRef.current) {
+      clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
   };
 
   // Global paste handler for images when in bulk photo panel
@@ -369,21 +412,69 @@ export default function OtherOperations() {
                 {filteredGuests.map(g => {
                   const isSelected = selectedGuestIds.has(g.GuestID);
                   const profilePicUrl = g.ProfilePicture ? getUploadsUrl(g.ProfilePicture) : null;
+                  const relatedCount = (g.RelatedGuestIDs || []).length;
                   return (
                     <div 
                       key={g.GuestID} 
                       className={`listbox-item ${isSelected ? 'selected' : ''}`} 
-                      onClick={() => toggleGuestSelection(g.GuestID)}
+                      style={{
+                        userSelect: 'none',
+                        WebkitUserSelect: 'none',
+                        WebkitTouchCallout: 'none'
+                      }}
+                      onClick={() => {
+                        if (longPressTriggeredRef.current) {
+                          longPressTriggeredRef.current = false;
+                          return;
+                        }
+                        toggleGuestSelection(g.GuestID);
+                      }}
                       onContextMenu={(e) => handleGuestContextMenu(e, g)}
-                      title="Seçmek için tıklayın • İlişkili misafirleri görmek için sağ tıklayın"
+                      onTouchStart={(e) => handleGuestTouchStart(e, g)}
+                      onTouchMove={handleGuestTouchMove}
+                      onTouchEnd={handleGuestTouchEnd}
+                      onTouchCancel={handleGuestTouchEnd}
+                      title="Seçmek için tıklayın • İlişkili misafirleri görmek için 🔗 ikonuna basın, sağ tıklayın veya uzun basın"
                     >
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flex: 1, minWidth: 0 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flex: 1, minWidth: 0 }}>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            const rect = e.currentTarget.getBoundingClientRect();
+                            openRelatedMenuAt(g, rect.left, rect.bottom + 4);
+                          }}
+                          onTouchStart={(e) => e.stopPropagation()}
+                          title={`İlişkili misafirleri göster (${relatedCount})`}
+                          style={{
+                            width: '24px',
+                            height: '24px',
+                            minWidth: '24px',
+                            padding: 0,
+                            margin: 0,
+                            borderRadius: '6px',
+                            border: isSelected ? '1px solid rgba(255, 255, 255, 0.45)' : '1px solid var(--border-strong)',
+                            background: isSelected ? 'rgba(255, 255, 255, 0.2)' : 'var(--surface-muted)',
+                            color: isSelected ? '#ffffff' : 'var(--text-main)',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            fontSize: '0.78rem',
+                            cursor: 'pointer',
+                            flexShrink: 0,
+                            lineHeight: 1,
+                            opacity: relatedCount > 0 ? 1 : 0.42
+                          }}
+                        >
+                          🔗
+                        </button>
                         <button
                           type="button"
                           onClick={(e) => {
                             e.stopPropagation();
                             window.dispatchEvent(new CustomEvent('open-guest-modal-from-external', { detail: { guest: g, keepCurrentTab: true } }));
                           }}
+                          onTouchStart={(e) => e.stopPropagation()}
                           title={`${g.FullName} kaydını düzenle`}
                           style={{
                             width: '24px',
