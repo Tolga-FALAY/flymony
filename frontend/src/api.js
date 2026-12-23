@@ -166,10 +166,20 @@ export const api = {
       InstagramLink:  g.InstagramLink || '',
       City:           g.City || '',
       CityTR:         g.CityTR || '',
+      CyprusCityID:       g.CyprusCityID ? Number(g.CyprusCityID) : null,
+      CyprusCityName:     g.CyprusCityName || '',
+      CyprusDistrictID:   g.CyprusDistrictID ? Number(g.CyprusDistrictID) : null,
+      CyprusDistrictName: g.CyprusDistrictName || '',
+      TurkeyCityID:       g.TurkeyCityID ? Number(g.TurkeyCityID) : null,
+      TurkeyCityName:     g.TurkeyCityName || '',
+      TurkeyDistrictID:   g.TurkeyDistrictID ? Number(g.TurkeyDistrictID) : null,
+      TurkeyDistrictName: g.TurkeyDistrictName || '',
       SchoolID:       g.SchoolID ? Number(g.SchoolID) : null,
       SchoolName:     g.SchoolName || '',
       DepartmentID:   g.DepartmentID ? Number(g.DepartmentID) : null,
       DepartmentName: g.DepartmentName || '',
+      LoyaltyLevel:   Number(g.LoyaltyLevel || 0),
+      LastInvitedAt:  g.LastInvitedAt || '',
       Notes:          g.Notes || '',
       ProfilePicture: g.ProfilePicture || '',
       BirthDateDay:   g.BirthDateDay || '',
@@ -203,6 +213,82 @@ export const api = {
 
   deleteGuest: async (id) => {
     return request(`/guests/${id}`, 'DELETE');
+  },
+
+  markGuestInvited: async (id) => {
+    return request(`/guests/${id}/mark-invited`, 'POST');
+  },
+
+  // ========================
+  // PARAMETRIC LOCATIONS API (CY & TR)
+  // ========================
+  getLocations: async () => {
+    const res = await request('/locations');
+    return {
+      cities: (res.cities || []).map(c => ({
+        LocationCityID: Number(c.LocationCityID),
+        Country: c.Country,
+        CityName: c.CityName
+      })),
+      districts: (res.districts || []).map(d => ({
+        LocationDistrictID: Number(d.LocationDistrictID),
+        LocationCityID: Number(d.LocationCityID),
+        DistrictName: d.DistrictName
+      }))
+    };
+  },
+
+  createLocationCity: async (data) => {
+    const res = await request('/locations/cities', 'POST', data);
+    return {
+      LocationCityID: Number(res.LocationCityID),
+      Country: res.Country,
+      CityName: res.CityName
+    };
+  },
+
+  createLocationDistrict: async (data) => {
+    const res = await request('/locations/districts', 'POST', data);
+    return {
+      LocationDistrictID: Number(res.LocationDistrictID),
+      LocationCityID: Number(res.LocationCityID),
+      DistrictName: res.DistrictName
+    };
+  },
+
+  // ========================
+  // GUEST PROMISES (GELİŞ SÖZLERİ) API
+  // ========================
+  getGuestPromises: async () => {
+    const list = await request('/guest-promises');
+    return (list || []).map(p => ({
+      PromiseID: Number(p.PromiseID),
+      GuestID: Number(p.GuestID),
+      Note: p.Note || '',
+      TargetDate: p.TargetDate || '',
+      TargetPeriodLabel: p.TargetPeriodLabel || '',
+      TargetCityName: p.TargetCityName || '',
+      TargetVenueID: p.TargetVenueID ? Number(p.TargetVenueID) : null,
+      TargetVenueName: p.TargetVenueName || '',
+      Status: p.Status || 'Bekliyor',
+      PromisedAt: p.PromisedAt || '',
+      InvitedAt: p.InvitedAt || '',
+      CompletedGigID: p.CompletedGigID ? Number(p.CompletedGigID) : null,
+      CreatedAt: p.CreatedAt || '',
+      UpdatedAt: p.UpdatedAt || ''
+    }));
+  },
+
+  createGuestPromise: async (data) => {
+    return request('/guest-promises', 'POST', data);
+  },
+
+  updateGuestPromise: async (id, data) => {
+    return request(`/guest-promises/${id}`, 'PUT', data);
+  },
+
+  deleteGuestPromise: async (id) => {
+    return request(`/guest-promises/${id}`, 'DELETE');
   },
 
   // ========================

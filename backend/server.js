@@ -1495,13 +1495,36 @@ app.delete('/api/song-emotions/:id', (req, res) => {
 // ========================
 // GUESTS API
 // ========================
+const resolveLocationText = (cityId, districtId, fallbackText = '') => {
+    if (!cityId) return fallbackText || '';
+    const cRow = db.prepare('SELECT CityName FROM LocationCities WHERE LocationCityID = ?').get(Number(cityId));
+    if (!cRow) return fallbackText || '';
+    if (districtId) {
+        const dRow = db.prepare('SELECT DistrictName FROM LocationDistricts WHERE LocationDistrictID = ?').get(Number(districtId));
+        if (dRow && dRow.DistrictName) {
+            return `${cRow.CityName}\n${dRow.DistrictName}`;
+        }
+    }
+    return cRow.CityName;
+};
+
 app.get('/api/guests', (req, res) => {
     try {
         const guests = db.prepare(`
-            SELECT g.*, sc.SchoolName, dp.DepartmentName
+            SELECT g.*,
+                   sc.SchoolName,
+                   dp.DepartmentName,
+                   cyC.CityName as CyprusCityName,
+                   cyD.DistrictName as CyprusDistrictName,
+                   trC.CityName as TurkeyCityName,
+                   trD.DistrictName as TurkeyDistrictName
             FROM Guests g
             LEFT JOIN Schools sc ON g.SchoolID = sc.SchoolID
             LEFT JOIN Departments dp ON g.DepartmentID = dp.DepartmentID
+            LEFT JOIN LocationCities cyC ON g.CyprusCityID = cyC.LocationCityID
+            LEFT JOIN LocationDistricts cyD ON g.CyprusDistrictID = cyD.LocationDistrictID
+            LEFT JOIN LocationCities trC ON g.TurkeyCityID = trC.LocationCityID
+            LEFT JOIN LocationDistricts trD ON g.TurkeyDistrictID = trD.LocationDistrictID
         `).all();
         const relationships = db.prepare('SELECT * FROM Guest_Relationships').all();
 
@@ -1517,10 +1540,20 @@ app.get('/api/guests', (req, res) => {
 
         const parsedGuests = guests.map(g => ({
             ...g,
+            CyprusCityID: g.CyprusCityID ? Number(g.CyprusCityID) : null,
+            CyprusCityName: g.CyprusCityName || '',
+            CyprusDistrictID: g.CyprusDistrictID ? Number(g.CyprusDistrictID) : null,
+            CyprusDistrictName: g.CyprusDistrictName || '',
+            TurkeyCityID: g.TurkeyCityID ? Number(g.TurkeyCityID) : null,
+            TurkeyCityName: g.TurkeyCityName || '',
+            TurkeyDistrictID: g.TurkeyDistrictID ? Number(g.TurkeyDistrictID) : null,
+            TurkeyDistrictName: g.TurkeyDistrictName || '',
             SchoolID: g.SchoolID ? Number(g.SchoolID) : null,
             SchoolName: g.SchoolName || '',
             DepartmentID: g.DepartmentID ? Number(g.DepartmentID) : null,
             DepartmentName: g.DepartmentName || '',
+            LoyaltyLevel: Number(g.LoyaltyLevel || 0),
+            LastInvitedAt: g.LastInvitedAt || '',
             Photos: g.Photos ? JSON.parse(g.Photos) : [],
             RelatedGuestIDs: relMap[Number(g.GuestID)] || []
         }));
@@ -1538,7 +1571,12 @@ app.get('/api/guests', (req, res) => {
 
 app.post('/api/guests', (req, res) => {
     try {
-        const { FirstName, LastName, PhoneNumber, InstagramLink, Notes, City, CityTR, SchoolID, DepartmentID, ProfilePicture, BirthDateDay, BirthDateMonth, BirthDateYear, Photos, RelatedGuestIDs, IsMusician } = req.body;
+        const {
+            FirstName, LastName, PhoneNumber, InstagramLink, Notes,
+            City, CityTR, CyprusCityID, CyprusDistrictID, TurkeyCityID, TurkeyDistrictID,
+            SchoolID, DepartmentID, LoyaltyLevel, LastInvitedAt,
+            ProfilePicture, BirthDateDay, BirthDateMonth, BirthDateYear, Photos, RelatedGuestIDs, IsMusician
+        } = req.body;
         if (!FirstName || !FirstName.trim() || !LastName || !LastName.trim()) {
             return res.status(400).json({ error: 'Ad ve soyad alanları boş bırakılamaz!' });
         }
@@ -1547,20 +1585,39 @@ app.post('/api/guests', (req, res) => {
             return res.status(400).json({ error: 'Bu misafir zaten kayıtlı!' });
         }
 
+        const cyCityIdNum = CyprusCityID ? Number(CyprusCityID) : null;
+        const cyDistIdNum = cyCityIdNum && CyprusDistrictID ? Number(CyprusDistrictID) : null;
+        const trCityIdNum = TurkeyCityID ? Number(TurkeyCityID) : null;
+        const trDistIdNum = trCityIdNum && TurkeyDistrictID ? Number(TurkeyDistrictID) : null;
+
+        const computedCity = cyCityIdNum ? resolveLocationText(cyCityIdNum, cyDistIdNum, City) : (City || '');
+        const computedCityTR = trCityIdNum ? resolveLocationText(trCityIdNum, trDistIdNum, CityTR) : (CityTR || '');
+
         const insertGuestTransaction = db.transaction(() => {
             const info = db.prepare(`
-                INSERT INTO Guests (FirstName, LastName, PhoneNumber, InstagramLink, Notes, City, CityTR, SchoolID, DepartmentID, ProfilePicture, BirthDateDay, BirthDateMonth, BirthDateYear, Photos, IsMusician) 
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO Guests (
+                    FirstName, LastName, PhoneNumber, InstagramLink, Notes,
+                    City, CityTR, CyprusCityID, CyprusDistrictID, TurkeyCityID, TurkeyDistrictID,
+                    SchoolID, DepartmentID, LoyaltyLevel, LastInvitedAt,
+                    ProfilePicture, BirthDateDay, BirthDateMonth, BirthDateYear, Photos, IsMusician
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             `).run(
                 FirstName,
                 LastName,
                 PhoneNumber || "",
                 InstagramLink || "",
                 Notes || "",
-                City || "",
-                CityTR || "",
+                computedCity,
+                computedCityTR,
+                cyCityIdNum,
+                cyDistIdNum,
+                trCityIdNum,
+                trDistIdNum,
                 SchoolID ? Number(SchoolID) : null,
                 DepartmentID ? Number(DepartmentID) : null,
+                Number(LoyaltyLevel || 0),
+                LastInvitedAt || null,
                 "",
                 BirthDateDay ? Number(BirthDateDay) : null,
                 BirthDateMonth ? Number(BirthDateMonth) : null,
@@ -1605,7 +1662,12 @@ app.post('/api/guests', (req, res) => {
 
 app.put('/api/guests/:id', (req, res) => {
     try {
-        const { FirstName, LastName, PhoneNumber, InstagramLink, Notes, City, CityTR, SchoolID, DepartmentID, ProfilePicture, BirthDateDay, BirthDateMonth, BirthDateYear, Photos, RelatedGuestIDs, IsMusician } = req.body;
+        const {
+            FirstName, LastName, PhoneNumber, InstagramLink, Notes,
+            City, CityTR, CyprusCityID, CyprusDistrictID, TurkeyCityID, TurkeyDistrictID,
+            SchoolID, DepartmentID, LoyaltyLevel, LastInvitedAt,
+            ProfilePicture, BirthDateDay, BirthDateMonth, BirthDateYear, Photos, RelatedGuestIDs, IsMusician
+        } = req.body;
         const guestId = Number(req.params.id);
         if (!FirstName || !FirstName.trim() || !LastName || !LastName.trim()) {
             return res.status(400).json({ error: 'Ad ve soyad alanları boş bırakılamaz!' });
@@ -1615,7 +1677,7 @@ app.put('/api/guests/:id', (req, res) => {
             return res.status(400).json({ error: 'Bu isimde başka bir misafir zaten kayıtlı!' });
         }
 
-        const oldGuest = db.prepare('SELECT ProfilePicture, Photos FROM Guests WHERE GuestID = ?').get(guestId);
+        const oldGuest = db.prepare('SELECT ProfilePicture, Photos, CyprusCityID, CyprusDistrictID, TurkeyCityID, TurkeyDistrictID, LoyaltyLevel, LastInvitedAt FROM Guests WHERE GuestID = ?').get(guestId);
         const oldProfilePic = oldGuest ? oldGuest.ProfilePicture : null;
 
         // 1. Silinen albüm fotoğraflarını önce diskten temizle
@@ -1636,10 +1698,24 @@ app.put('/api/guests/:id', (req, res) => {
         const finalProfilePic = processGuestAvatar(ProfilePicture, FirstName, LastName, guestId, oldProfilePic);
         const finalPhotos = processGuestPics(Photos, FirstName, LastName, guestId);
 
+        const cyCityIdNum = CyprusCityID !== undefined ? (CyprusCityID ? Number(CyprusCityID) : null) : (oldGuest?.CyprusCityID || null);
+        const cyDistIdNum = CyprusDistrictID !== undefined ? (cyCityIdNum && CyprusDistrictID ? Number(CyprusDistrictID) : null) : (cyCityIdNum ? (oldGuest?.CyprusDistrictID || null) : null);
+        const trCityIdNum = TurkeyCityID !== undefined ? (TurkeyCityID ? Number(TurkeyCityID) : null) : (oldGuest?.TurkeyCityID || null);
+        const trDistIdNum = TurkeyDistrictID !== undefined ? (trCityIdNum && TurkeyDistrictID ? Number(TurkeyDistrictID) : null) : (trCityIdNum ? (oldGuest?.TurkeyDistrictID || null) : null);
+
+        const computedCity = cyCityIdNum ? resolveLocationText(cyCityIdNum, cyDistIdNum, City) : (City || '');
+        const computedCityTR = trCityIdNum ? resolveLocationText(trCityIdNum, trDistIdNum, CityTR) : (CityTR || '');
+        const finalLoyalty = LoyaltyLevel !== undefined ? Number(LoyaltyLevel || 0) : Number(oldGuest?.LoyaltyLevel || 0);
+        const finalLastInvited = LastInvitedAt !== undefined ? (LastInvitedAt || null) : (oldGuest?.LastInvitedAt || null);
+
         const updateGuestTransaction = db.transaction(() => {
             db.prepare(`
                 UPDATE Guests 
-                SET FirstName = ?, LastName = ?, PhoneNumber = ?, InstagramLink = ?, Notes = ?, City = ?, CityTR = ?, SchoolID = ?, DepartmentID = ?, ProfilePicture = ?, BirthDateDay = ?, BirthDateMonth = ?, BirthDateYear = ?, Photos = ?, IsMusician = ?, UpdatedAt = CURRENT_TIMESTAMP 
+                SET FirstName = ?, LastName = ?, PhoneNumber = ?, InstagramLink = ?, Notes = ?,
+                    City = ?, CityTR = ?, CyprusCityID = ?, CyprusDistrictID = ?, TurkeyCityID = ?, TurkeyDistrictID = ?,
+                    SchoolID = ?, DepartmentID = ?, LoyaltyLevel = ?, LastInvitedAt = ?,
+                    ProfilePicture = ?, BirthDateDay = ?, BirthDateMonth = ?, BirthDateYear = ?, Photos = ?, IsMusician = ?,
+                    UpdatedAt = CURRENT_TIMESTAMP 
                 WHERE GuestID = ?
             `).run(
                 FirstName,
@@ -1647,10 +1723,16 @@ app.put('/api/guests/:id', (req, res) => {
                 PhoneNumber || "",
                 InstagramLink || "",
                 Notes || "",
-                City || "",
-                CityTR || "",
+                computedCity,
+                computedCityTR,
+                cyCityIdNum,
+                cyDistIdNum,
+                trCityIdNum,
+                trDistIdNum,
                 SchoolID ? Number(SchoolID) : null,
                 DepartmentID ? Number(DepartmentID) : null,
+                finalLoyalty,
+                finalLastInvited,
                 finalProfilePic || "",
                 BirthDateDay ? Number(BirthDateDay) : null,
                 BirthDateMonth ? Number(BirthDateMonth) : null,
@@ -2223,6 +2305,261 @@ app.delete('/api/departments/:id', (req, res) => {
         }
         db.prepare('DELETE FROM Departments WHERE DepartmentID = ?').run(req.params.id);
         res.json({ message: 'Bölüm silindi.' });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+// ========================
+// PARAMETRIC LOCATIONS API (CYPRUS & TURKEY)
+// ========================
+app.get('/api/locations', (req, res) => {
+    try {
+        const cities = db.prepare('SELECT * FROM LocationCities').all().map(c => ({
+            LocationCityID: Number(c.LocationCityID),
+            Country: c.Country,
+            CityName: c.CityName
+        }));
+        cities.sort((a, b) => (a.CityName || '').toLocaleLowerCase('tr-TR').localeCompare((b.CityName || '').toLocaleLowerCase('tr-TR'), 'tr'));
+
+        const districts = db.prepare('SELECT * FROM LocationDistricts').all().map(d => ({
+            LocationDistrictID: Number(d.LocationDistrictID),
+            LocationCityID: Number(d.LocationCityID),
+            DistrictName: d.DistrictName
+        }));
+        districts.sort((a, b) => (a.DistrictName || '').toLocaleLowerCase('tr-TR').localeCompare((b.DistrictName || '').toLocaleLowerCase('tr-TR'), 'tr'));
+
+        res.json({ cities, districts });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+app.post('/api/locations/cities', (req, res) => {
+    try {
+        const { Country, CityName } = req.body;
+        if (!['CY', 'TR'].includes(Country)) {
+            return res.status(400).json({ error: 'Geçersiz ülke kodu (CY veya TR olmalıdır).' });
+        }
+        if (!CityName || !CityName.trim()) {
+            return res.status(400).json({ error: 'Şehir adı boş olamaz!' });
+        }
+        const trimmed = CityName.trim();
+        const normalized = trimmed.toLocaleLowerCase('tr-TR');
+        const all = db.prepare('SELECT * FROM LocationCities WHERE Country = ?').all(Country);
+        const existing = all.find(c => (c.CityName || '').trim().toLocaleLowerCase('tr-TR') === normalized);
+        if (existing) {
+            return res.status(400).json({ error: 'Bu şehir zaten tanımlı!' });
+        }
+        const info = db.prepare('INSERT INTO LocationCities (Country, CityName) VALUES (?, ?)').run(Country, trimmed);
+        res.status(201).json({ LocationCityID: Number(info.lastInsertRowid), Country, CityName: trimmed });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+app.post('/api/locations/districts', (req, res) => {
+    try {
+        const { LocationCityID, DistrictName } = req.body;
+        const cityId = Number(LocationCityID);
+        if (!cityId || isNaN(cityId)) {
+            return res.status(400).json({ error: 'Önce bir şehir seçmelisiniz!' });
+        }
+        if (!DistrictName || !DistrictName.trim()) {
+            return res.status(400).json({ error: 'İlçe / belde adı boş olamaz!' });
+        }
+        const trimmed = DistrictName.trim();
+        const normalized = trimmed.toLocaleLowerCase('tr-TR');
+        const all = db.prepare('SELECT * FROM LocationDistricts WHERE LocationCityID = ?').all(cityId);
+        const existing = all.find(d => (d.DistrictName || '').trim().toLocaleLowerCase('tr-TR') === normalized);
+        if (existing) {
+            return res.status(400).json({ error: 'Bu ilçe / belde bu şehirde zaten tanımlı!' });
+        }
+        const info = db.prepare('INSERT INTO LocationDistricts (LocationCityID, DistrictName) VALUES (?, ?)').run(cityId, trimmed);
+        res.status(201).json({ LocationDistrictID: Number(info.lastInsertRowid), LocationCityID: cityId, DistrictName: trimmed });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+// Quick endpoint to mark a guest as invited right now
+app.post('/api/guests/:id/mark-invited', (req, res) => {
+    try {
+        const guestId = Number(req.params.id);
+        const nowIso = new Date().toISOString();
+        db.prepare('UPDATE Guests SET LastInvitedAt = ?, UpdatedAt = CURRENT_TIMESTAMP WHERE GuestID = ?').run(nowIso, guestId);
+        res.json({ GuestID: guestId, LastInvitedAt: nowIso });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+// ========================
+// GUEST PROMISES (GELİŞ SÖZLERİ) API
+// ========================
+app.get('/api/guest-promises', (req, res) => {
+    try {
+        const rows = db.prepare(`
+            SELECT p.*, v.VenueName as TargetVenueName
+            FROM Guest_Promises p
+            LEFT JOIN Venues v ON p.TargetVenueID = v.VenueID
+            ORDER BY
+              CASE p.Status WHEN 'Bekliyor' THEN 1 WHEN 'Davet Edildi' THEN 2 WHEN 'Geldi' THEN 3 ELSE 4 END,
+              CASE WHEN p.TargetDate IS NULL OR p.TargetDate = '' THEN 1 ELSE 0 END,
+              p.TargetDate ASC,
+              p.CreatedAt DESC
+        `).all();
+        res.json(rows.map(r => ({
+            PromiseID: Number(r.PromiseID),
+            GuestID: Number(r.GuestID),
+            Note: r.Note || '',
+            TargetDate: r.TargetDate || '',
+            TargetPeriodLabel: r.TargetPeriodLabel || '',
+            TargetCityName: r.TargetCityName || '',
+            TargetVenueID: r.TargetVenueID ? Number(r.TargetVenueID) : null,
+            TargetVenueName: r.TargetVenueName || '',
+            Status: r.Status || 'Bekliyor',
+            PromisedAt: r.PromisedAt || r.CreatedAt || '',
+            InvitedAt: r.InvitedAt || '',
+            CompletedGigID: r.CompletedGigID ? Number(r.CompletedGigID) : null,
+            CreatedAt: r.CreatedAt || '',
+            UpdatedAt: r.UpdatedAt || ''
+        })));
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+app.post('/api/guest-promises', (req, res) => {
+    try {
+        const { GuestID, Note, TargetDate, TargetPeriodLabel, TargetCityName, TargetVenueID, Status, PromisedAt } = req.body;
+        if (!GuestID || !Note || !String(Note).trim()) {
+            return res.status(400).json({ error: 'Misafir ve söz/not alanı boş bırakılamaz!' });
+        }
+        const nowIso = new Date().toISOString();
+        const statusVal = Status || 'Bekliyor';
+        const invitedAt = statusVal === 'Davet Edildi' ? nowIso : null;
+        const info = db.prepare(`
+            INSERT INTO Guest_Promises (GuestID, Note, TargetDate, TargetPeriodLabel, TargetCityName, TargetVenueID, Status, PromisedAt, InvitedAt, CreatedAt, UpdatedAt)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `).run(
+            Number(GuestID),
+            String(Note).trim(),
+            TargetDate || '',
+            TargetPeriodLabel || '',
+            TargetCityName ? String(TargetCityName).trim() : '',
+            TargetVenueID ? Number(TargetVenueID) : null,
+            statusVal,
+            PromisedAt || nowIso,
+            invitedAt,
+            nowIso,
+            nowIso
+        );
+        if (invitedAt) {
+            db.prepare('UPDATE Guests SET LastInvitedAt = ? WHERE GuestID = ?').run(invitedAt, Number(GuestID));
+        }
+        const venueName = TargetVenueID
+            ? (db.prepare('SELECT VenueName FROM Venues WHERE VenueID = ?').get(Number(TargetVenueID))?.VenueName || '')
+            : '';
+        res.status(201).json({
+            PromiseID: Number(info.lastInsertRowid),
+            GuestID: Number(GuestID),
+            Note: String(Note).trim(),
+            TargetDate: TargetDate || '',
+            TargetPeriodLabel: TargetPeriodLabel || '',
+            TargetCityName: TargetCityName ? String(TargetCityName).trim() : '',
+            TargetVenueID: TargetVenueID ? Number(TargetVenueID) : null,
+            TargetVenueName: venueName,
+            Status: statusVal,
+            PromisedAt: PromisedAt || nowIso,
+            InvitedAt: invitedAt || '',
+            CompletedGigID: null,
+            CreatedAt: nowIso,
+            UpdatedAt: nowIso
+        });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+app.put('/api/guest-promises/:id', (req, res) => {
+    try {
+        const promiseId = Number(req.params.id);
+        const existing = db.prepare('SELECT * FROM Guest_Promises WHERE PromiseID = ?').get(promiseId);
+        if (!existing) {
+            return res.status(404).json({ error: 'Söz kaydı bulunamadı.' });
+        }
+        const {
+            Note, TargetDate, TargetPeriodLabel, TargetCityName, TargetVenueID,
+            Status, InvitedAt, CompletedGigID
+        } = req.body;
+        const nowIso = new Date().toISOString();
+        const finalNote = Note !== undefined ? String(Note).trim() : existing.Note;
+        if (!finalNote) {
+            return res.status(400).json({ error: 'Söz/not alanı boş olamaz!' });
+        }
+        const finalStatus = Status !== undefined ? Status : existing.Status;
+        let finalInvitedAt = InvitedAt !== undefined ? InvitedAt : existing.InvitedAt;
+        if (finalStatus === 'Davet Edildi' && existing.Status !== 'Davet Edildi' && !InvitedAt) {
+            finalInvitedAt = nowIso;
+        }
+        const finalTargetDate = TargetDate !== undefined ? (TargetDate || '') : existing.TargetDate;
+        const finalPeriod = TargetPeriodLabel !== undefined ? (TargetPeriodLabel || '') : existing.TargetPeriodLabel;
+        const finalCity = TargetCityName !== undefined ? String(TargetCityName || '').trim() : existing.TargetCityName;
+        const finalVenueId = TargetVenueID !== undefined ? (TargetVenueID ? Number(TargetVenueID) : null) : existing.TargetVenueID;
+        const finalCompletedGigId = CompletedGigID !== undefined ? (CompletedGigID ? Number(CompletedGigID) : null) : existing.CompletedGigID;
+
+        db.prepare(`
+            UPDATE Guest_Promises
+            SET Note = ?, TargetDate = ?, TargetPeriodLabel = ?, TargetCityName = ?, TargetVenueID = ?,
+                Status = ?, InvitedAt = ?, CompletedGigID = ?, UpdatedAt = ?
+            WHERE PromiseID = ?
+        `).run(
+            finalNote,
+            finalTargetDate,
+            finalPeriod,
+            finalCity,
+            finalVenueId,
+            finalStatus,
+            finalInvitedAt || null,
+            finalCompletedGigId,
+            nowIso,
+            promiseId
+        );
+
+        if (finalStatus === 'Davet Edildi') {
+            db.prepare('UPDATE Guests SET LastInvitedAt = ? WHERE GuestID = ?').run(finalInvitedAt || nowIso, Number(existing.GuestID));
+        }
+
+        const venueName = finalVenueId
+            ? (db.prepare('SELECT VenueName FROM Venues WHERE VenueID = ?').get(finalVenueId)?.VenueName || '')
+            : '';
+
+        res.json({
+            PromiseID: promiseId,
+            GuestID: Number(existing.GuestID),
+            Note: finalNote,
+            TargetDate: finalTargetDate,
+            TargetPeriodLabel: finalPeriod,
+            TargetCityName: finalCity,
+            TargetVenueID: finalVenueId,
+            TargetVenueName: venueName,
+            Status: finalStatus,
+            PromisedAt: existing.PromisedAt || existing.CreatedAt || '',
+            InvitedAt: finalInvitedAt || '',
+            CompletedGigID: finalCompletedGigId,
+            CreatedAt: existing.CreatedAt || '',
+            UpdatedAt: nowIso
+        });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+app.delete('/api/guest-promises/:id', (req, res) => {
+    try {
+        db.prepare('DELETE FROM Guest_Promises WHERE PromiseID = ?').run(Number(req.params.id));
+        res.json({ message: 'Söz kaydı silindi.' });
     } catch (err) {
         res.status(500).json({ error: err.message });
     }

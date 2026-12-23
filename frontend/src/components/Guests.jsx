@@ -3,6 +3,16 @@ import { createPortal } from 'react-dom';
 import { api } from '../api';
 import store from '../store';
 import { copyImageToClipboard, getUploadsUrl } from '../utils/chordUtils';
+import {
+  LOYALTY_LEVELS,
+  getLoyaltyMeta,
+  getPromiseStatusMeta,
+  isPromiseActive,
+  formatGuestLocationDisplay,
+  formatTrDate,
+  normalizeTrText
+} from '../utils/guestMeta';
+import PromiseModal from './PromiseModal';
 
 const cleanPhoneNumberForWhatsapp = (phone) => {
   if (!phone) return '';
@@ -76,7 +86,11 @@ export default function Guests() {
   const [guests, setGuests] = useState([]);
   const [schools, setSchools] = useState([]);
   const [departments, setDepartments] = useState([]);
-  const [quickParamModal, setQuickParamModal] = useState(null); // { type: 'school' | 'department', value: '' }
+  const [locationCities, setLocationCities] = useState([]);
+  const [locationDistricts, setLocationDistricts] = useState([]);
+  const [guestPromises, setGuestPromises] = useState([]);
+  const [quickParamModal, setQuickParamModal] = useState(null); // { type: 'school'|'department'|'cyCity'|'cyDistrict'|'trCity'|'trDistrict', value: '', parentCityId?: number }
+  const [promiseModalState, setPromiseModalState] = useState({ isOpen: false, editingPromise: null, lockedGuest: null });
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingGuest, setEditingGuest] = useState(null);
   const [contactGuest, setContactGuest] = useState(null);
@@ -187,6 +201,8 @@ export default function Guests() {
   const [filterSchoolDept, setFilterSchoolDept] = useState('');
   const [filterNotes, setFilterNotes] = useState('');
   const [filterBirthMonth, setFilterBirthMonth] = useState('');
+  const [filterLoyalty, setFilterLoyalty] = useState('');
+  const [filterHasPromise, setFilterHasPromise] = useState(false);
   const [filterIsMusician, setFilterIsMusician] = useState(false);
 
   const clearAllFilters = () => {
@@ -195,6 +211,8 @@ export default function Guests() {
     setFilterSchoolDept('');
     setFilterNotes('');
     setFilterBirthMonth('');
+    setFilterLoyalty('');
+    setFilterHasPromise(false);
     setFilterIsMusician(false);
   };
 
@@ -202,15 +220,20 @@ export default function Guests() {
   const [activePasteSection, setActivePasteSection] = useState('profile');
   const [relationSearch, setRelationSearch] = useState('');
   const [selectedRelationId, setSelectedRelationId] = useState('');
-  
+
   const [formData, setFormData] = useState({
     FirstName: '',
     LastName: '',
     PhoneNumber: '',
     City: '',
     CityTR: '',
+    CyprusCityID: '',
+    CyprusDistrictID: '',
+    TurkeyCityID: '',
+    TurkeyDistrictID: '',
     SchoolID: '',
     DepartmentID: '',
+    LoyaltyLevel: 0,
     InstagramLink: '',
     Notes: '',
     ProfilePicture: '',
@@ -224,10 +247,10 @@ export default function Guests() {
 
   const getIndirectRelations = () => {
     if (!formData.RelatedGuestIDs || formData.RelatedGuestIDs.length === 0) return [];
-    
+
     const indirectIds = new Set();
     const directIdsNum = formData.RelatedGuestIDs.map(Number);
-    
+
     directIdsNum.forEach(directId => {
       const directGuest = guests.find(g => Number(g.GuestID) === directId);
       if (directGuest && directGuest.RelatedGuestIDs) {
@@ -237,12 +260,12 @@ export default function Guests() {
           if (editingGuest && Number(editingGuest.GuestID) === indirectIdNum) return;
           // Exclude direct relations of the editing guest
           if (directIdsNum.includes(indirectIdNum)) return;
-          
+
           indirectIds.add(indirectIdNum);
         });
       }
     });
-    
+
     return Array.from(indirectIds).map(id => guests.find(g => Number(g.GuestID) === id)).filter(Boolean);
   };
 
@@ -258,8 +281,13 @@ export default function Guests() {
     PhoneNumber: String(data?.PhoneNumber ?? ''),
     City: String(data?.City ?? ''),
     CityTR: String(data?.CityTR ?? ''),
+    CyprusCityID: String(data?.CyprusCityID ?? ''),
+    CyprusDistrictID: String(data?.CyprusDistrictID ?? ''),
+    TurkeyCityID: String(data?.TurkeyCityID ?? ''),
+    TurkeyDistrictID: String(data?.TurkeyDistrictID ?? ''),
     SchoolID: String(data?.SchoolID ?? ''),
     DepartmentID: String(data?.DepartmentID ?? ''),
+    LoyaltyLevel: Number(data?.LoyaltyLevel || 0),
     InstagramLink: String(data?.InstagramLink ?? ''),
     Notes: String(data?.Notes ?? ''),
     ProfilePicture: String(data?.ProfilePicture ?? ''),
@@ -276,6 +304,9 @@ export default function Guests() {
       setGuests([...store.guests]);
       setSchools([...store.schools]);
       setDepartments([...store.departments]);
+      setLocationCities([...store.locationCities]);
+      setLocationDistricts([...store.locationDistricts]);
+      setGuestPromises([...store.guestPromises]);
     };
     if (store.isLoaded) {
       syncFromStore();
@@ -292,7 +323,7 @@ export default function Guests() {
       if (document.activeElement && document.activeElement.name === 'Notes') {
         return;
       }
-      
+
       const items = (event.clipboardData || event.originalEvent.clipboardData).items;
       let imageFile = null;
       for (const item of items) {
@@ -301,7 +332,7 @@ export default function Guests() {
           break;
         }
       }
-      
+
       if (imageFile) {
         event.preventDefault();
         try {
@@ -320,7 +351,7 @@ export default function Guests() {
         }
       }
     };
-    
+
     document.addEventListener('paste', handleGlobalPaste);
     return () => {
       document.removeEventListener('paste', handleGlobalPaste);
@@ -375,8 +406,13 @@ export default function Guests() {
         PhoneNumber: guest.PhoneNumber || '',
         City: guest.City || '',
         CityTR: guest.CityTR || '',
+        CyprusCityID: guest.CyprusCityID ? String(guest.CyprusCityID) : '',
+        CyprusDistrictID: guest.CyprusDistrictID ? String(guest.CyprusDistrictID) : '',
+        TurkeyCityID: guest.TurkeyCityID ? String(guest.TurkeyCityID) : '',
+        TurkeyDistrictID: guest.TurkeyDistrictID ? String(guest.TurkeyDistrictID) : '',
         SchoolID: guest.SchoolID ? String(guest.SchoolID) : '',
         DepartmentID: guest.DepartmentID ? String(guest.DepartmentID) : '',
+        LoyaltyLevel: Number(guest.LoyaltyLevel || 0),
         InstagramLink: guest.InstagramLink || '',
         Notes: guest.Notes || '',
         ProfilePicture: guest.ProfilePicture || '',
@@ -395,8 +431,13 @@ export default function Guests() {
         PhoneNumber: '',
         City: '',
         CityTR: '',
+        CyprusCityID: '',
+        CyprusDistrictID: '',
+        TurkeyCityID: '',
+        TurkeyDistrictID: '',
         SchoolID: '',
         DepartmentID: '',
+        LoyaltyLevel: 0,
         InstagramLink: '',
         Notes: '',
         ProfilePicture: '',
@@ -413,8 +454,12 @@ export default function Guests() {
     setIsModalOpen(true);
   };
 
-  const openQuickAddParam = (type) => {
-    setQuickParamModal({ type, value: '' });
+  const openQuickAddParam = (type, parentCityId = null) => {
+    if ((type === 'cyDistrict' || type === 'trDistrict') && !parentCityId) {
+      alert('Önce bir şehir seçmelisiniz.');
+      return;
+    }
+    setQuickParamModal({ type, value: '', parentCityId: parentCityId ? Number(parentCityId) : null });
   };
 
   const handleQuickAddParamSubmit = async (e) => {
@@ -422,7 +467,7 @@ export default function Guests() {
     if (!quickParamModal) return;
     const trimmed = (quickParamModal.value || '').trim();
     if (!trimmed) {
-      alert(quickParamModal.type === 'school' ? 'Okul adı boş bırakılamaz.' : 'Bölüm adı boş bırakılamaz.');
+      alert('Alan boş bırakılamaz.');
       return;
     }
     try {
@@ -430,10 +475,26 @@ export default function Guests() {
         const created = await api.createSchool({ SchoolName: trimmed });
         store.addSchool(created);
         setFormData(prev => ({ ...prev, SchoolID: String(created.SchoolID) }));
-      } else {
+      } else if (quickParamModal.type === 'department') {
         const created = await api.createDepartment({ DepartmentName: trimmed });
         store.addDepartment(created);
         setFormData(prev => ({ ...prev, DepartmentID: String(created.DepartmentID) }));
+      } else if (quickParamModal.type === 'cyCity') {
+        const created = await api.createLocationCity({ Country: 'CY', CityName: trimmed });
+        store.addLocationCity(created);
+        setFormData(prev => ({ ...prev, CyprusCityID: String(created.LocationCityID), CyprusDistrictID: '' }));
+      } else if (quickParamModal.type === 'cyDistrict') {
+        const created = await api.createLocationDistrict({ LocationCityID: quickParamModal.parentCityId, DistrictName: trimmed });
+        store.addLocationDistrict(created);
+        setFormData(prev => ({ ...prev, CyprusDistrictID: String(created.LocationDistrictID) }));
+      } else if (quickParamModal.type === 'trCity') {
+        const created = await api.createLocationCity({ Country: 'TR', CityName: trimmed });
+        store.addLocationCity(created);
+        setFormData(prev => ({ ...prev, TurkeyCityID: String(created.LocationCityID), TurkeyDistrictID: '' }));
+      } else if (quickParamModal.type === 'trDistrict') {
+        const created = await api.createLocationDistrict({ LocationCityID: quickParamModal.parentCityId, DistrictName: trimmed });
+        store.addLocationDistrict(created);
+        setFormData(prev => ({ ...prev, TurkeyDistrictID: String(created.LocationDistrictID) }));
       }
       setQuickParamModal(null);
     } catch (err) {
@@ -453,7 +514,7 @@ export default function Guests() {
       } else if (e.detail && e.detail.guestId) {
         const targetId = Number(e.detail.guestId);
         const guestObj = (guests || []).find(g => Number(g.GuestID || g.id) === targetId) ||
-                         (store.guests || []).find(g => Number(g.GuestID || g.id) === targetId);
+          (store.guests || []).find(g => Number(g.GuestID || g.id) === targetId);
         if (guestObj) {
           openModal(guestObj);
         } else {
@@ -654,7 +715,7 @@ export default function Guests() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    
+
     // Validation for optional date of birth:
     // If any date field is selected, Day and Month are mandatory, Year is optional.
     const { BirthDateDay, BirthDateMonth, BirthDateYear } = formData;
@@ -668,9 +729,9 @@ export default function Guests() {
     // Duplicate check: check if FirstName & LastName already exists (case-insensitive, trimmed)
     const normalizedFirstName = formData.FirstName.trim().toLowerCase();
     const normalizedLastName = formData.LastName.trim().toLowerCase();
-    const existingGuest = guests.find(g => 
+    const existingGuest = guests.find(g =>
       (!editingGuest || g.GuestID !== editingGuest.GuestID) &&
-      g.FirstName.trim().toLowerCase() === normalizedFirstName && 
+      g.FirstName.trim().toLowerCase() === normalizedFirstName &&
       g.LastName.trim().toLowerCase() === normalizedLastName
     );
 
@@ -691,10 +752,30 @@ export default function Guests() {
       const schoolName = schoolIdNum ? (schools.find(s => s.SchoolID === schoolIdNum)?.SchoolName || '') : '';
       const departmentName = departmentIdNum ? (departments.find(d => d.DepartmentID === departmentIdNum)?.DepartmentName || '') : '';
 
+      const cyCityIdNum = formData.CyprusCityID ? Number(formData.CyprusCityID) : null;
+      const cyDistIdNum = cyCityIdNum && formData.CyprusDistrictID ? Number(formData.CyprusDistrictID) : null;
+      const trCityIdNum = formData.TurkeyCityID ? Number(formData.TurkeyCityID) : null;
+      const trDistIdNum = trCityIdNum && formData.TurkeyDistrictID ? Number(formData.TurkeyDistrictID) : null;
+
+      const cyCityName = cyCityIdNum ? (locationCities.find(c => c.LocationCityID === cyCityIdNum)?.CityName || '') : '';
+      const cyDistName = cyDistIdNum ? (locationDistricts.find(d => d.LocationDistrictID === cyDistIdNum)?.DistrictName || '') : '';
+      const trCityName = trCityIdNum ? (locationCities.find(c => c.LocationCityID === trCityIdNum)?.CityName || '') : '';
+      const trDistName = trDistIdNum ? (locationDistricts.find(d => d.LocationDistrictID === trDistIdNum)?.DistrictName || '') : '';
+
+      const computedCity = cyCityName ? (cyDistName ? `${cyCityName}\n${cyDistName}` : cyCityName) : (formData.City || '');
+      const computedCityTR = trCityName ? (trDistName ? `${trCityName}\n${trDistName}` : trCityName) : (formData.CityTR || '');
+
       const payload = {
         ...formData,
+        City: computedCity,
+        CityTR: computedCityTR,
+        CyprusCityID: cyCityIdNum,
+        CyprusDistrictID: cyDistIdNum,
+        TurkeyCityID: trCityIdNum,
+        TurkeyDistrictID: trDistIdNum,
         SchoolID: schoolIdNum,
         DepartmentID: departmentIdNum,
+        LoyaltyLevel: Number(formData.LoyaltyLevel || 0),
         IsMusician: formData.IsMusician ? 1 : 0,
         RelatedGuestIDs: (formData.RelatedGuestIDs || []).map(Number)
       };
@@ -705,12 +786,16 @@ export default function Guests() {
         // Store'u güncelle — Firestore okuma YOK
         store.updateGuest(editingGuest.GuestID, {
           ...payload,
+          CyprusCityName: cyCityName,
+          CyprusDistrictName: cyDistName,
+          TurkeyCityName: trCityName,
+          TurkeyDistrictName: trDistName,
           SchoolName: schoolName,
           DepartmentName: departmentName,
           ProfilePicture: finalPic,
           Photos: finalPhotos,
           IsMusician: formData.IsMusician,
-          GuestID:  editingGuest.GuestID,
+          GuestID: editingGuest.GuestID,
           FullName: `${payload.FirstName} ${payload.LastName}`.trim()
         });
       } else {
@@ -719,12 +804,16 @@ export default function Guests() {
         const finalPhotos = result?.Photos || payload.Photos;
         store.addGuest({
           ...payload,
+          CyprusCityName: cyCityName,
+          CyprusDistrictName: cyDistName,
+          TurkeyCityName: trCityName,
+          TurkeyDistrictName: trDistName,
           SchoolName: schoolName,
           DepartmentName: departmentName,
           ProfilePicture: finalPic,
           Photos: finalPhotos,
           IsMusician: formData.IsMusician,
-          GuestID:  result.GuestID,
+          GuestID: result.GuestID,
           FullName: `${payload.FirstName} ${payload.LastName}`.trim(),
           CreatedAt: new Date().toISOString(),
           UpdatedAt: new Date().toISOString()
@@ -876,7 +965,7 @@ export default function Guests() {
       const remDays = diffDays % 365;
       const months = Math.floor(remDays / 30);
       const days = remDays % 30;
-      
+
       const parts = [`${years} Yıl`];
       if (months > 0) parts.push(`${months} Ay`);
       if (days > 0) parts.push(`${days} Gün`);
@@ -931,7 +1020,7 @@ export default function Guests() {
   const getGuestGigCount = (guestId) => {
     const targetId = Number(guestId);
     if (!store.gigs || store.gigs.length === 0) return 0;
-    return store.gigs.filter(gig => 
+    return store.gigs.filter(gig =>
       (gig.Guests || []).some(g => Number(g.GuestID || g.guestId) === targetId)
     ).length;
   };
@@ -939,7 +1028,7 @@ export default function Guests() {
   const getGuestAttendedGigs = (guestId) => {
     const targetId = Number(guestId);
     if (!store.gigs || store.gigs.length === 0) return [];
-    const list = store.gigs.filter(gig => 
+    const list = store.gigs.filter(gig =>
       (gig.Guests || []).some(g => Number(g.GuestID || g.guestId) === targetId)
     );
     return list.sort((a, b) => new Date(b.GigDate || b.gigDate).getTime() - new Date(a.GigDate || a.gigDate).getTime());
@@ -1029,12 +1118,12 @@ export default function Guests() {
       }
     }
 
-    // 2. City filter (searches both Cyprus City and Turkey CityTR)
+    // 2. City filter (searches parametric + legacy Cyprus and Turkey city/district)
     if (filterCity && filterCity.trim()) {
-      const searchCity = filterCity.trim().toLocaleLowerCase('tr-TR');
-      const cyprusCity = (guest.City || '').toLocaleLowerCase('tr-TR');
-      const turkeyCity = (guest.CityTR || '').toLocaleLowerCase('tr-TR');
-      if (!cyprusCity.includes(searchCity) && !turkeyCity.includes(searchCity)) {
+      const searchCity = normalizeTrText(filterCity);
+      const cyText = normalizeTrText(formatGuestLocationDisplay(guest, 'CY') + ' ' + (guest.City || ''));
+      const trText = normalizeTrText(formatGuestLocationDisplay(guest, 'TR') + ' ' + (guest.CityTR || ''));
+      if (!cyText.includes(searchCity) && !trText.includes(searchCity)) {
         return false;
       }
     }
@@ -1080,6 +1169,22 @@ export default function Guests() {
       }
     }
 
+    // 5. Loyalty filter
+    if (filterLoyalty) {
+      const lvl = Number(guest.LoyaltyLevel || 0);
+      if (filterLoyalty === 'any') {
+        if (lvl <= 0) return false;
+      } else if (lvl !== Number(filterLoyalty)) {
+        return false;
+      }
+    }
+
+    // 6. Active promise filter
+    if (filterHasPromise) {
+      const hasAct = guestPromises.some(p => Number(p.GuestID) === Number(guest.GuestID) && isPromiseActive(p));
+      if (!hasAct) return false;
+    }
+
     return true;
   });
 
@@ -1103,10 +1208,10 @@ export default function Guests() {
         <div className="filter-group-row">
           <div className="filter-item">
             <label htmlFor="filterGuestNameReact">Misafir Adı / Soyadı</label>
-            <input 
-              type="text" 
-              id="filterGuestNameReact" 
-              placeholder="Ad veya soyad ara..." 
+            <input
+              type="text"
+              id="filterGuestNameReact"
+              placeholder="Ad veya soyad ara..."
               value={filterName}
               onChange={(e) => setFilterName(e.target.value)}
             />
@@ -1114,10 +1219,10 @@ export default function Guests() {
 
           <div className="filter-item">
             <label htmlFor="filterGuestCityReact">Şehir</label>
-            <input 
-              type="text" 
-              id="filterGuestCityReact" 
-              placeholder="Şehir ara..." 
+            <input
+              type="text"
+              id="filterGuestCityReact"
+              placeholder="Şehir ara..."
               value={filterCity}
               onChange={(e) => setFilterCity(e.target.value)}
             />
@@ -1125,21 +1230,21 @@ export default function Guests() {
 
           <div className="filter-item">
             <label htmlFor="filterGuestSchoolDeptReact">Okul / Bölüm</label>
-            <input 
-              type="text" 
-              id="filterGuestSchoolDeptReact" 
-              placeholder="Okul veya bölüm ara..." 
+            <input
+              type="text"
+              id="filterGuestSchoolDeptReact"
+              placeholder="Okul veya bölüm ara..."
               value={filterSchoolDept}
               onChange={(e) => setFilterSchoolDept(e.target.value)}
             />
           </div>
-          
+
           <div className="filter-item">
             <label htmlFor="filterGuestNotesReact">Notlar</label>
-            <input 
-              type="text" 
-              id="filterGuestNotesReact" 
-              placeholder="Not içeriğinde ara..." 
+            <input
+              type="text"
+              id="filterGuestNotesReact"
+              placeholder="Not içeriğinde ara..."
               value={filterNotes}
               onChange={(e) => setFilterNotes(e.target.value)}
             />
@@ -1147,7 +1252,7 @@ export default function Guests() {
 
           <div className="filter-item" style={{ flex: '0 1 125px', minWidth: '110px' }}>
             <label htmlFor="filterGuestMonthReact">Doğum Ayı</label>
-            <select 
+            <select
               id="filterGuestMonthReact"
               value={filterBirthMonth}
               onChange={(e) => setFilterBirthMonth(e.target.value)}
@@ -1168,32 +1273,74 @@ export default function Guests() {
             </select>
           </div>
 
+          <div className="filter-item" style={{ flex: '0 1 135px', minWidth: '115px' }}>
+            <label htmlFor="filterGuestLoyaltyReact">Beğeni</label>
+            <select
+              id="filterGuestLoyaltyReact"
+              value={filterLoyalty}
+              onChange={(e) => setFilterLoyalty(e.target.value)}
+            >
+              <option value="">Tümü</option>
+              <option value="any">⭐+💛+🔥 Sevenler</option>
+              <option value="3">🔥 Süper Fan</option>
+              <option value="2">💛 Çok Seven</option>
+              <option value="1">⭐ Beğenen</option>
+            </select>
+          </div>
+
           <div className="filter-item filter-actions" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
             <button className="btn btn-outline btn-sm" onClick={clearAllFilters}>Temizle</button>
-            
-            {/* Musician Filter Checkbox next to Temizle */}
-            <label 
-              style={{ 
-                display: 'inline-flex', 
-                alignItems: 'center', 
-                gap: '0.35rem', 
-                cursor: 'pointer', 
-                userSelect: 'none', 
-                background: filterIsMusician ? 'rgba(14, 165, 233, 0.15)' : 'var(--bg-card, #f8fafc)', 
-                color: filterIsMusician ? 'var(--primary)' : 'inherit',
-                padding: '0.38rem 0.6rem', 
-                borderRadius: '8px', 
-                border: filterIsMusician ? '1px solid var(--primary)' : '1px solid #cbd5e1', 
+
+            <label
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '0.35rem',
+                cursor: 'pointer',
+                userSelect: 'none',
+                background: filterHasPromise ? 'rgba(14, 165, 233, 0.15)' : 'var(--bg-card, #f8fafc)',
+                color: filterHasPromise ? 'var(--primary)' : 'inherit',
+                padding: '0.38rem 0.6rem',
+                borderRadius: '8px',
+                border: filterHasPromise ? '1px solid var(--primary)' : '1px solid #cbd5e1',
                 fontWeight: '600',
                 fontSize: '0.85rem',
                 whiteSpace: 'nowrap'
-              }} 
+              }}
+              title="Sadece aktif geliş sözü olanları filtrele"
+            >
+              <span style={{ fontSize: '1rem', lineHeight: 1 }}>📅</span>
+              <input
+                type="checkbox"
+                checked={filterHasPromise}
+                onChange={(e) => setFilterHasPromise(e.target.checked)}
+                style={{ cursor: 'pointer', margin: 0, width: '15px', height: '15px' }}
+              />
+            </label>
+
+            {/* Musician Filter Checkbox next to Temizle */}
+            <label
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '0.35rem',
+                cursor: 'pointer',
+                userSelect: 'none',
+                background: filterIsMusician ? 'rgba(14, 165, 233, 0.15)' : 'var(--bg-card, #f8fafc)',
+                color: filterIsMusician ? 'var(--primary)' : 'inherit',
+                padding: '0.38rem 0.6rem',
+                borderRadius: '8px',
+                border: filterIsMusician ? '1px solid var(--primary)' : '1px solid #cbd5e1',
+                fontWeight: '600',
+                fontSize: '0.85rem',
+                whiteSpace: 'nowrap'
+              }}
               title="Sadece Müzisyenleri Filtrele"
             >
               <span style={{ fontSize: '1.05rem', lineHeight: 1 }}>🎵</span>
-              <input 
-                type="checkbox" 
-                id="filterGuestIsMusicianReact" 
+              <input
+                type="checkbox"
+                id="filterGuestIsMusicianReact"
                 checked={filterIsMusician}
                 onChange={(e) => setFilterIsMusician(e.target.checked)}
                 style={{ cursor: 'pointer', margin: 0, width: '15px', height: '15px' }}
@@ -1239,16 +1386,16 @@ export default function Guests() {
                     {renderSortArrow('City')}
                   </span>
                 </span>
-                <label 
-                  style={{ fontSize: '0.75rem', fontWeight: 'bold', color: 'var(--primary)', marginLeft: '4px', cursor: 'pointer' }} 
-                  onClick={(e) => e.stopPropagation()} 
+                <label
+                  style={{ fontSize: '0.75rem', fontWeight: 'bold', color: 'var(--primary)', marginLeft: '4px', cursor: 'pointer' }}
+                  onClick={(e) => e.stopPropagation()}
                   title="Türkiye / Yurtdışı Şehirlerini Göster"
                 >
-                  <input 
-                    type="checkbox" 
-                    checked={showTRCity} 
-                    onChange={(e) => setShowTRCity(e.target.checked)} 
-                    style={{ verticalAlign: 'middle', marginRight: '2px', cursor: 'pointer' }} 
+                  <input
+                    type="checkbox"
+                    checked={showTRCity}
+                    onChange={(e) => setShowTRCity(e.target.checked)}
+                    style={{ verticalAlign: 'middle', marginRight: '2px', cursor: 'pointer' }}
                   />
                   TR
                 </label>
@@ -1283,7 +1430,7 @@ export default function Guests() {
                   onTouchCancel={handleListGuestTouchEnd}
                 >
                   <div className="guest-profile-content">
-                    <div 
+                    <div
                       className="guest-avatar-wrapper"
                       style={guest.ProfilePicture ? { cursor: 'pointer' } : {}}
                       onTouchStart={(e) => e.stopPropagation()}
@@ -1301,24 +1448,47 @@ export default function Guests() {
                         </div>
                       )}
                     </div>
-                     <span 
-                       className="guest-name-text"
-                       onClick={() => {
-                         if (listLongPressTriggeredRef.current) {
-                           listLongPressTriggeredRef.current = false;
-                           return;
-                         }
-                         openModal(guest);
-                       }}
-                       style={{ cursor: 'pointer', textDecoration: 'none' }}
-                       title="Kaydı açmak için tıklayın • İlişkili misafirleri görmek için sağ tıklayın veya uzun basın"
-                       onMouseEnter={(e) => e.currentTarget.style.textDecoration = 'underline'}
-                       onMouseLeave={(e) => e.currentTarget.style.textDecoration = 'none'}
-                     >
+                    <span
+                      className="guest-name-text"
+                      onClick={() => {
+                        if (listLongPressTriggeredRef.current) {
+                          listLongPressTriggeredRef.current = false;
+                          return;
+                        }
+                        openModal(guest);
+                      }}
+                      style={{ cursor: 'pointer', textDecoration: 'none' }}
+                      title="Kaydı açmak için tıklayın • İlişkili misafirleri görmek için sağ tıklayın veya uzun basın"
+                      onMouseEnter={(e) => e.currentTarget.style.textDecoration = 'underline'}
+                      onMouseLeave={(e) => e.currentTarget.style.textDecoration = 'none'}
+                    >
                       {guest.FullName}
+                      {Number(guest.LoyaltyLevel || 0) > 0 && (() => {
+                        const lm = getLoyaltyMeta(guest.LoyaltyLevel);
+                        return (
+                          <span
+                            style={{ marginLeft: '0.35rem', display: 'inline-flex', alignItems: 'center', fontSize: '0.92rem' }}
+                            title={lm.label}
+                          >
+                            {lm.icon}
+                          </span>
+                        );
+                      })()}
+                      {(() => {
+                        const activeProms = guestPromises.filter(p => Number(p.GuestID) === Number(guest.GuestID) && isPromiseActive(p));
+                        if (activeProms.length === 0) return null;
+                        return (
+                          <span
+                            style={{ marginLeft: '0.3rem', display: 'inline-flex', alignItems: 'center', fontSize: '0.85rem' }}
+                            title={`Aktif Geliş Sözü (${activeProms.length}): ${activeProms.map(p => p.Note).join(' • ')}`}
+                          >
+                            📅
+                          </span>
+                        );
+                      })()}
                       {guest.IsMusician && (
-                        <span 
-                          style={{ marginLeft: '0.45rem', display: 'inline-flex', alignItems: 'center', color: 'var(--primary)', filter: 'drop-shadow(0 2px 4px rgba(14, 165, 233, 0.2))' }} 
+                        <span
+                          style={{ marginLeft: '0.35rem', display: 'inline-flex', alignItems: 'center', color: 'var(--primary)', filter: 'drop-shadow(0 2px 4px rgba(14, 165, 233, 0.2))' }}
                           title="Müzisyen"
                         >
                           🎵
@@ -1329,7 +1499,7 @@ export default function Guests() {
                 </td>
                 <td data-label="Sahne Sayısı" style={{ textAlign: 'center', paddingLeft: '2px', paddingRight: '2px' }}>
                   {getGuestGigCount(guest.GuestID) > 0 ? (
-                    <span 
+                    <span
                       style={{ fontWeight: 700, color: 'var(--primary)', background: 'rgba(14, 165, 233, 0.12)', padding: '0.2rem 0.55rem', borderRadius: '999px', fontSize: '0.82rem', border: '1px solid rgba(14, 165, 233, 0.25)', display: 'inline-block', cursor: 'pointer' }}
                       onClick={() => setGigsModalGuest(guest)}
                       title="Katıldığı sahneleri göster"
@@ -1361,13 +1531,13 @@ export default function Guests() {
                   {formatBirthDate(guest.BirthDateDay, guest.BirthDateMonth, guest.BirthDateYear)}
                 </td>
                 <td data-label="ŞEHİR" style={{ textAlign: 'center', paddingLeft: '2px', paddingRight: '2px' }}>
-                  {renderCityMultiLine(showTRCity ? guest.CityTR : guest.City)}
+                  {renderCityMultiLine(formatGuestLocationDisplay(guest, showTRCity ? 'TR' : 'CY'))}
                 </td>
                 <td data-label="KAYIT TAR." style={{ paddingLeft: '2px', paddingRight: '2px', textAlign: 'right' }}>
                   <div className="action-btns" style={{ justifyContent: 'flex-end' }}>
                     {String(guest.Notes || '').trim().length > 0 && (
-                      <button 
-                        className="btn btn-sm" 
+                      <button
+                        className="btn btn-sm"
                         style={{ background: 'rgba(245, 158, 11, 0.15)', color: '#d97706', border: '1px solid rgba(245, 158, 11, 0.35)', padding: '0.35rem 0.55rem', borderRadius: '6px', cursor: 'pointer', marginRight: '0.2rem' }}
                         onClick={() => setNoteModalGuest(guest)}
                         title={guest.Notes}
@@ -1382,7 +1552,7 @@ export default function Guests() {
               </tr>
             ))}
             {filteredGuests.length === 0 && (
-              <tr><td colSpan="7" style={{textAlign: 'center'}}>Kayıt bulunamadı.</td></tr>
+              <tr><td colSpan="7" style={{ textAlign: 'center' }}>Kayıt bulunamadı.</td></tr>
             )}
           </tbody>
         </table>
@@ -1390,22 +1560,22 @@ export default function Guests() {
 
       {isModalOpen && createPortal(
         <div className="modal-overlay">
-          <div className="modal-content" style={{maxWidth: '650px', maxHeight: '90vh', overflowY: 'auto'}}>
+          <div className="modal-content" style={{ maxWidth: '650px', maxHeight: '90vh', overflowY: 'auto' }}>
             <div className="modal-header">
               <h2>{editingGuest ? 'Misafir Düzenle' : 'Yeni Misafir Ekle'}</h2>
               <button type="button" className="close-btn" onClick={handleRequestCloseModal}>&times;</button>
             </div>
             <form onSubmit={handleSubmit}>
-              <div style={{display: 'flex', gap: '1.5rem', flexWrap: 'wrap', marginBottom: '0'}}>
+              <div style={{ display: 'flex', gap: '1.5rem', flexWrap: 'wrap', marginBottom: '0' }}>
                 {/* Profile Picture Upload (Left/Top Column) */}
-                <div className="form-group profile-picture-upload-section" style={{flex: '1 1 200px', alignItems: 'center', textAlign: 'center'}}>
-                  <label style={{width: '100%'}}>Profil Resmi</label>
+                <div className="form-group profile-picture-upload-section" style={{ flex: '1 1 200px', alignItems: 'center', textAlign: 'center' }}>
+                  <label style={{ width: '100%' }}>Profil Resmi</label>
                   <div className="profile-preview-container">
                     {formData.ProfilePicture ? (
                       <div className="profile-img-preview-wrapper">
-                        <img 
-                          src={formData.ProfilePicture} 
-                          alt="Profil Önizleme" 
+                        <img
+                          src={formData.ProfilePicture}
+                          alt="Profil Önizleme"
                           style={{ cursor: 'pointer' }}
                           onClick={() => setFullscreenImage(formData.ProfilePicture)}
                         />
@@ -1417,8 +1587,8 @@ export default function Guests() {
                       </div>
                     )}
                   </div>
-                  
-                  <div className="upload-btn-group" style={{marginTop: '0.75rem', display: 'flex', gap: '0.5rem', width: '100%', justifyContent: 'center'}}>
+
+                  <div className="upload-btn-group" style={{ marginTop: '0.75rem', display: 'flex', gap: '0.5rem', width: '100%', justifyContent: 'center' }}>
                     <button type="button" className="btn btn-sm btn-outline" onClick={() => profileCameraInputRef.current?.click()}>
                       📷 Anlık Çek
                     </button>
@@ -1429,26 +1599,26 @@ export default function Guests() {
                       📋 Yapıştır
                     </button>
                   </div>
-                  
-                  <input 
-                    type="file" 
-                    ref={profileCameraInputRef} 
-                    accept="image/*" 
-                    capture="environment" 
-                    style={{display: 'none'}} 
-                    onChange={handleProfilePictureUpload} 
+
+                  <input
+                    type="file"
+                    ref={profileCameraInputRef}
+                    accept="image/*"
+                    capture="environment"
+                    style={{ display: 'none' }}
+                    onChange={handleProfilePictureUpload}
                   />
-                  <input 
-                    type="file" 
-                    ref={profileBrowseInputRef} 
-                    accept="image/*" 
-                    style={{display: 'none'}} 
-                    onChange={handleProfilePictureUpload} 
+                  <input
+                    type="file"
+                    ref={profileBrowseInputRef}
+                    accept="image/*"
+                    style={{ display: 'none' }}
+                    onChange={handleProfilePictureUpload}
                   />
                 </div>
 
                 {/* Identity Info (Right/Bottom Column) */}
-                <div style={{flex: '1 1 350px'}}>
+                <div style={{ flex: '1 1 350px' }}>
                   <div className="form-group">
                     <label>Ad</label>
                     <input type="text" name="FirstName" value={formData.FirstName} onChange={handleChange} required />
@@ -1463,16 +1633,16 @@ export default function Guests() {
               <div className="form-group" style={{ marginTop: '1.25rem' }}>
                 <label>Instagram Linki</label>
                 <div style={{ display: 'flex', gap: '0.5rem' }}>
-                  <input 
-                    type="url" 
-                    name="InstagramLink" 
-                    value={formData.InstagramLink} 
-                    onChange={handleChange} 
-                    placeholder="https://instagram.com/..." 
-                    style={{ flex: 1, margin: 0 }} 
+                  <input
+                    type="url"
+                    name="InstagramLink"
+                    value={formData.InstagramLink}
+                    onChange={handleChange}
+                    placeholder="https://instagram.com/..."
+                    style={{ flex: 1, margin: 0 }}
                   />
-                  <button 
-                    type="button" 
+                  <button
+                    type="button"
                     className="btn btn-outline"
                     disabled={!formData.InstagramLink}
                     onClick={() => {
@@ -1497,28 +1667,133 @@ export default function Guests() {
                 <input type="text" name="PhoneNumber" value={formData.PhoneNumber} onChange={handleChange} />
               </div>
 
-              <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
-                <div className="form-group" style={{ flex: '1 1 200px' }}>
-                  <label>Şehir (Kıbrıs)</label>
-                  <textarea
-                    name="City"
-                    value={formData.City}
-                    onChange={handleChange}
-                    rows="2"
-                    style={{ resize: 'vertical', width: '100%', fontFamily: 'inherit', fontSize: '0.95rem', padding: '0.5rem 0.75rem', borderRadius: '8px', border: '1px solid #cbd5e1', outline: 'none' }}
-                  />
-                </div>
-                <div className="form-group" style={{ flex: '1 1 200px' }}>
-                  <label>Şehir (Türkiye)</label>
-                  <textarea
-                    name="CityTR"
-                    value={formData.CityTR}
-                    onChange={handleChange}
-                    rows="2"
-                    style={{ resize: 'vertical', width: '100%', fontFamily: 'inherit', fontSize: '0.95rem', padding: '0.5rem 0.75rem', borderRadius: '8px', border: '1px solid #cbd5e1', outline: 'none' }}
-                  />
-                </div>
-              </div>
+              {/* Şehir ve İlçe (Parametrik - Kıbrıs & Türkiye) */}
+              {(() => {
+                const cyCities = locationCities.filter(c => c.Country === 'CY');
+                const cyDistricts = formData.CyprusCityID
+                  ? locationDistricts.filter(d => Number(d.LocationCityID) === Number(formData.CyprusCityID))
+                  : [];
+                const trCities = locationCities.filter(c => c.Country === 'TR');
+                const trDistricts = formData.TurkeyCityID
+                  ? locationDistricts.filter(d => Number(d.LocationCityID) === Number(formData.TurkeyCityID))
+                  : [];
+
+                return (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', marginBottom: '0.9rem', padding: '0.75rem', borderRadius: '10px', background: 'var(--surface-muted)', border: '1px solid var(--border)' }}>
+                    {/* Kıbrıs */}
+                    <div>
+                      <div style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--primary-strong)', marginBottom: '0.4rem' }}>🇨🇾 Kıbrıs (Şehir / İlçe-Belde)</div>
+                      <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap' }}>
+                        <div style={{ flex: '1 1 180px', display: 'flex', gap: '0.35rem', alignItems: 'center' }}>
+                          <select
+                            value={formData.CyprusCityID}
+                            onChange={(e) => setFormData(prev => ({ ...prev, CyprusCityID: e.target.value, CyprusDistrictID: '' }))}
+                            style={{ flex: 1, minWidth: 0, margin: 0, padding: '0.55rem 0.7rem', fontSize: '0.9rem', cursor: 'pointer', backgroundColor: 'var(--surface)' }}
+                          >
+                            <option value="">Şehir Seçin...</option>
+                            {cyCities.map(c => (
+                              <option key={c.LocationCityID} value={c.LocationCityID}>{c.CityName}</option>
+                            ))}
+                          </select>
+                          <button
+                            type="button"
+                            className="btn btn-outline"
+                            onClick={() => openQuickAddParam('cyCity')}
+                            title="Yeni Kıbrıs Şehri Ekle"
+                            style={{ padding: '0 0.65rem', height: '38px', minWidth: '38px', fontSize: '1.05rem', fontWeight: 700, flexShrink: 0 }}
+                          >
+                            +
+                          </button>
+                        </div>
+                        <div style={{ flex: '1 1 180px', display: 'flex', gap: '0.35rem', alignItems: 'center' }}>
+                          <select
+                            value={formData.CyprusDistrictID}
+                            onChange={(e) => setFormData(prev => ({ ...prev, CyprusDistrictID: e.target.value }))}
+                            disabled={!formData.CyprusCityID}
+                            style={{ flex: 1, minWidth: 0, margin: 0, padding: '0.55rem 0.7rem', fontSize: '0.9rem', cursor: formData.CyprusCityID ? 'pointer' : 'not-allowed', backgroundColor: 'var(--surface)', opacity: formData.CyprusCityID ? 1 : 0.6 }}
+                          >
+                            <option value="">İlçe / Belde...</option>
+                            {cyDistricts.map(d => (
+                              <option key={d.LocationDistrictID} value={d.LocationDistrictID}>{d.DistrictName}</option>
+                            ))}
+                          </select>
+                          <button
+                            type="button"
+                            className="btn btn-outline"
+                            disabled={!formData.CyprusCityID}
+                            onClick={() => openQuickAddParam('cyDistrict', formData.CyprusCityID)}
+                            title="Yeni İlçe / Belde Ekle"
+                            style={{ padding: '0 0.65rem', height: '38px', minWidth: '38px', fontSize: '1.05rem', fontWeight: 700, flexShrink: 0, opacity: formData.CyprusCityID ? 1 : 0.5 }}
+                          >
+                            +
+                          </button>
+                        </div>
+                      </div>
+                      {!formData.CyprusCityID && formData.City && formData.City.trim() && (
+                        <div style={{ fontSize: '0.75rem', color: '#b45309', marginTop: '0.3rem' }}>
+                          ℹ️ Eski serbest kayıt: <strong>{formData.City.replace(/\n/g, ' / ')}</strong> (yukarıdan seçerek güncelleyebilirsiniz)
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Türkiye */}
+                    <div>
+                      <div style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--primary-strong)', marginBottom: '0.4rem' }}>🇹🇷 Türkiye (İl / İlçe)</div>
+                      <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap' }}>
+                        <div style={{ flex: '1 1 180px', display: 'flex', gap: '0.35rem', alignItems: 'center' }}>
+                          <select
+                            value={formData.TurkeyCityID}
+                            onChange={(e) => setFormData(prev => ({ ...prev, TurkeyCityID: e.target.value, TurkeyDistrictID: '' }))}
+                            style={{ flex: 1, minWidth: 0, margin: 0, padding: '0.55rem 0.7rem', fontSize: '0.9rem', cursor: 'pointer', backgroundColor: 'var(--surface)' }}
+                          >
+                            <option value="">İl Seçin...</option>
+                            {trCities.map(c => (
+                              <option key={c.LocationCityID} value={c.LocationCityID}>{c.CityName}</option>
+                            ))}
+                          </select>
+                          <button
+                            type="button"
+                            className="btn btn-outline"
+                            onClick={() => openQuickAddParam('trCity')}
+                            title="Yeni İl Ekle"
+                            style={{ padding: '0 0.65rem', height: '38px', minWidth: '38px', fontSize: '1.05rem', fontWeight: 700, flexShrink: 0 }}
+                          >
+                            +
+                          </button>
+                        </div>
+                        <div style={{ flex: '1 1 180px', display: 'flex', gap: '0.35rem', alignItems: 'center' }}>
+                          <select
+                            value={formData.TurkeyDistrictID}
+                            onChange={(e) => setFormData(prev => ({ ...prev, TurkeyDistrictID: e.target.value }))}
+                            disabled={!formData.TurkeyCityID}
+                            style={{ flex: 1, minWidth: 0, margin: 0, padding: '0.55rem 0.7rem', fontSize: '0.9rem', cursor: formData.TurkeyCityID ? 'pointer' : 'not-allowed', backgroundColor: 'var(--surface)', opacity: formData.TurkeyCityID ? 1 : 0.6 }}
+                          >
+                            <option value="">İlçe Seçin...</option>
+                            {trDistricts.map(d => (
+                              <option key={d.LocationDistrictID} value={d.LocationDistrictID}>{d.DistrictName}</option>
+                            ))}
+                          </select>
+                          <button
+                            type="button"
+                            className="btn btn-outline"
+                            disabled={!formData.TurkeyCityID}
+                            onClick={() => openQuickAddParam('trDistrict', formData.TurkeyCityID)}
+                            title="Yeni İlçe Ekle"
+                            style={{ padding: '0 0.65rem', height: '38px', minWidth: '38px', fontSize: '1.05rem', fontWeight: 700, flexShrink: 0, opacity: formData.TurkeyCityID ? 1 : 0.5 }}
+                          >
+                            +
+                          </button>
+                        </div>
+                      </div>
+                      {!formData.TurkeyCityID && formData.CityTR && formData.CityTR.trim() && (
+                        <div style={{ fontSize: '0.75rem', color: '#b45309', marginTop: '0.3rem' }}>
+                          ℹ️ Eski serbest kayıt: <strong>{formData.CityTR.replace(/\n/g, ' / ')}</strong> (yukarıdan seçerek güncelleyebilirsiniz)
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })()}
 
               {/* Okul ve Bölüm (Parametrik) */}
               <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
@@ -1577,15 +1852,15 @@ export default function Guests() {
               {/* Birth Date Section */}
               <div className="form-group">
                 <label>Doğum Tarihi (Gün ve Ay zorunlu, Yıl opsiyoneldir)</label>
-                <div className="birthdate-select-row" style={{display: 'flex', gap: '0.75rem'}}>
-                  <select name="BirthDateDay" value={formData.BirthDateDay} onChange={handleChange} style={{flex: 1}}>
+                <div className="birthdate-select-row" style={{ display: 'flex', gap: '0.75rem' }}>
+                  <select name="BirthDateDay" value={formData.BirthDateDay} onChange={handleChange} style={{ flex: 1 }}>
                     <option value="">Gün</option>
-                    {Array.from({length: 31}, (_, i) => i + 1).map(d => (
+                    {Array.from({ length: 31 }, (_, i) => i + 1).map(d => (
                       <option key={d} value={d}>{d}</option>
                     ))}
                   </select>
-                  
-                  <select name="BirthDateMonth" value={formData.BirthDateMonth} onChange={handleChange} style={{flex: 1.5}}>
+
+                  <select name="BirthDateMonth" value={formData.BirthDateMonth} onChange={handleChange} style={{ flex: 1.5 }}>
                     <option value="">Ay</option>
                     <option value="1">Ocak</option>
                     <option value="2">Şubat</option>
@@ -1601,7 +1876,7 @@ export default function Guests() {
                     <option value="12">Aralık</option>
                   </select>
 
-                  <select name="BirthDateYear" value={formData.BirthDateYear} onChange={handleChange} style={{flex: 1.2}}>
+                  <select name="BirthDateYear" value={formData.BirthDateYear} onChange={handleChange} style={{ flex: 1.2 }}>
                     <option value="">Yıl</option>
                     {years.map(y => (
                       <option key={y} value={y}>{y}</option>
@@ -1609,6 +1884,125 @@ export default function Guests() {
                   </select>
                 </div>
               </div>
+
+              {/* Beğeni / Bağlılık Derecesi */}
+              <div className="form-group">
+                <label>Sahne Beğenisi / Bağlılık</label>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.45rem' }}>
+                  {LOYALTY_LEVELS.map(lvl => {
+                    const isActive = Number(formData.LoyaltyLevel || 0) === lvl.value;
+                    return (
+                      <button
+                        key={lvl.value}
+                        type="button"
+                        onClick={() => setFormData(prev => ({ ...prev, LoyaltyLevel: lvl.value }))}
+                        style={{
+                          flex: '1 1 auto',
+                          padding: '0.45rem 0.7rem',
+                          borderRadius: '10px',
+                          fontSize: '0.84rem',
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                          border: `1.5px solid ${isActive ? lvl.border : 'var(--border-strong)'}`,
+                          background: isActive ? lvl.bg : 'var(--surface)',
+                          color: isActive ? lvl.color : 'var(--text-muted)',
+                          boxShadow: isActive ? '0 2px 6px rgba(0,0,0,0.06)' : 'none',
+                          transition: 'all 0.15s ease'
+                        }}
+                      >
+                        {lvl.icon ? `${lvl.icon} ` : ''}{lvl.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Geliş Sözleri / Hatırlatıcılar (Düzenleme modunda) */}
+              {editingGuest && (() => {
+                const myPromises = guestPromises.filter(p => Number(p.GuestID) === Number(editingGuest.GuestID));
+                return (
+                  <div className="form-group" style={{ padding: '0.75rem', borderRadius: '10px', background: 'var(--surface-muted)', border: '1px solid var(--border)' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
+                      <label style={{ margin: 0, fontWeight: 700 }}>📅 Geliş Sözleri & Hatırlatıcılar ({myPromises.length})</label>
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-primary"
+                        style={{ padding: '0.28rem 0.65rem', fontSize: '0.78rem' }}
+                        onClick={() => setPromiseModalState({ isOpen: true, editingPromise: null, lockedGuest: editingGuest })}
+                      >
+                        + Söz Ekle
+                      </button>
+                    </div>
+                    {myPromises.length > 0 ? (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem', maxHeight: '160px', overflowY: 'auto' }}>
+                        {myPromises.map(p => {
+                          const st = getPromiseStatusMeta(p.Status);
+                          return (
+                            <div
+                              key={p.PromiseID}
+                              style={{
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'space-between',
+                                gap: '0.5rem',
+                                padding: '0.45rem 0.6rem',
+                                borderRadius: '8px',
+                                background: 'var(--surface)',
+                                border: '1px solid var(--border)',
+                                fontSize: '0.84rem'
+                              }}
+                            >
+                              <div style={{ minWidth: 0, flex: 1 }}>
+                                <div style={{ fontWeight: 600, color: 'var(--text-main)' }}>"{p.Note}"</div>
+                                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem', marginTop: '0.2rem', fontSize: '0.74rem', color: 'var(--text-muted)' }}>
+                                  <span style={{ padding: '1px 6px', borderRadius: '999px', background: st.bg, color: st.color, border: `1px solid ${st.border}`, fontWeight: 700 }}>
+                                    {st.icon} {p.Status}
+                                  </span>
+                                  {p.TargetDate && <span>⏰ {formatTrDate(p.TargetDate)}</span>}
+                                  {p.TargetCityName && <span>📍 {p.TargetCityName}</span>}
+                                  {p.TargetVenueName && <span>🎤 {p.TargetVenueName}</span>}
+                                </div>
+                              </div>
+                              <div style={{ display: 'flex', gap: '0.25rem', flexShrink: 0 }}>
+                                <button
+                                  type="button"
+                                  className="btn btn-sm btn-outline"
+                                  style={{ padding: '2px 6px', fontSize: '0.75rem' }}
+                                  onClick={() => setPromiseModalState({ isOpen: true, editingPromise: p, lockedGuest: editingGuest })}
+                                  title="Düzenle"
+                                >
+                                  ✏️
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn btn-sm btn-danger"
+                                  style={{ padding: '2px 6px', fontSize: '0.75rem' }}
+                                  onClick={async () => {
+                                    if (!window.confirm('Bu geliş sözünü silmek istediğinize emin misiniz?')) return;
+                                    try {
+                                      await api.deleteGuestPromise(p.PromiseID);
+                                      store.removeGuestPromise(p.PromiseID);
+                                    } catch (err) {
+                                      alert(err.message);
+                                    }
+                                  }}
+                                  title="Sil"
+                                >
+                                  &times;
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', fontStyle: 'italic' }}>
+                        Henüz kayıtlı geliş sözü yok. "Haftaya geleceğim", "Girne'de çıkarsan seslen" gibi söylemleri buradan ekleyebilirsiniz.
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
 
               {/* Notes Field */}
               <div className="form-group">
@@ -1637,10 +2031,10 @@ export default function Guests() {
               </div>
 
               {/* Photos Gallery Section */}
-              <div className="form-group gallery-photos-section" style={{marginTop: '1.5rem'}}>
-                <div style={{display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem'}}>
-                  <label style={{margin: 0}}>Misafir ile Çekilmiş Fotoğraflar</label>
-                  <div style={{display: 'flex', gap: '0.5rem'}}>
+              <div className="form-group gallery-photos-section" style={{ marginTop: '1.5rem' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem' }}>
+                  <label style={{ margin: 0 }}>Misafir ile Çekilmiş Fotoğraflar</label>
+                  <div style={{ display: 'flex', gap: '0.5rem' }}>
                     <button type="button" className="btn btn-sm btn-outline" onClick={() => galleryCameraInputRef.current?.click()}>
                       📷 Fotoğraf Çek
                     </button>
@@ -1653,22 +2047,22 @@ export default function Guests() {
                   </div>
                 </div>
 
-                <input 
-                  type="file" 
-                  ref={galleryCameraInputRef} 
-                  accept="image/*" 
-                  capture="environment" 
-                  multiple 
-                  style={{display: 'none'}} 
-                  onChange={handleGalleryPhotosUpload} 
+                <input
+                  type="file"
+                  ref={galleryCameraInputRef}
+                  accept="image/*"
+                  capture="environment"
+                  multiple
+                  style={{ display: 'none' }}
+                  onChange={handleGalleryPhotosUpload}
                 />
-                <input 
-                  type="file" 
-                  ref={galleryBrowseInputRef} 
-                  accept="image/*" 
-                  multiple 
-                  style={{display: 'none'}} 
-                  onChange={handleGalleryPhotosUpload} 
+                <input
+                  type="file"
+                  ref={galleryBrowseInputRef}
+                  accept="image/*"
+                  multiple
+                  style={{ display: 'none' }}
+                  onChange={handleGalleryPhotosUpload}
                 />
 
                 {/* Previews Grid */}
@@ -1678,9 +2072,9 @@ export default function Guests() {
                     const isCopied = copiedPhotoKey === copyKey;
                     return (
                       <div key={index} className="gallery-preview-item">
-                        <img 
-                          src={photo} 
-                          alt={`Galeri Önizleme ${index + 1}`} 
+                        <img
+                          src={photo}
+                          alt={`Galeri Önizleme ${index + 1}`}
                           style={{ cursor: 'pointer' }}
                           onClick={() => setFullscreenGalleryIndex(index)}
                         />
@@ -1717,7 +2111,7 @@ export default function Guests() {
                       if (!g) return null;
                       return (
                         <div key={id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '0.4rem 0.6rem', borderBottom: '1px solid var(--border)', fontSize: '0.95rem' }}>
-                          <span 
+                          <span
                             style={{ cursor: 'pointer', color: 'var(--primary, #2563eb)', fontWeight: 500, textDecoration: 'underline', textUnderlineOffset: '2px' }}
                             title={`${g.FullName || `${g.FirstName} ${g.LastName}`} kaydına git`}
                             onClick={() => handleNavigateToRelatedGuest(g)}
@@ -1770,7 +2164,7 @@ export default function Guests() {
                             gap: '0.4rem'
                           }}
                         >
-                          <span 
+                          <span
                             style={{ cursor: 'pointer', color: 'var(--primary, #2563eb)', fontWeight: 500, textDecoration: 'underline', textUnderlineOffset: '2px' }}
                             title={`${g.FullName || `${g.FirstName} ${g.LastName}`} kaydına git`}
                             onClick={() => handleNavigateToRelatedGuest(g)}
@@ -2004,7 +2398,7 @@ export default function Guests() {
                 <div style={{ fontWeight: 'bold', fontSize: '1.05rem', color: '#1e293b', marginBottom: '0.75rem', textAlign: 'center' }}>
                   {contactGuest.FullName}
                 </div>
-                
+
                 {/* Mobil Arama */}
                 <a
                   href={`tel:${contactGuest.PhoneNumber}`}
@@ -2018,7 +2412,7 @@ export default function Guests() {
                   </svg>
                   Mobil Arama
                 </a>
-                
+
                 {/* WhatsApp Arama */}
                 <a
                   href={`whatsapp://call?phone=${phoneClean}`}
@@ -2027,11 +2421,11 @@ export default function Guests() {
                   onClick={() => setContactGuest(null)}
                 >
                   <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="currentColor" style={{ marginRight: '10px', color: '#22c55e' }}>
-                    <path d="M12.004 2C6.51 2 2.014 6.5 2.014 12c0 2.13.67 4.13 1.81 5.79l-1.2 4.41 4.54-1.18c1.58.86 3.38 1.3 5.24 1.3 5.494 0 9.99-4.5 9.99-10S17.498 2 12.004 2zm0 1.95c4.43 0 8.04 3.61 8.04 8.05s-3.61 8.05-8.04 8.05c-1.63 0-3.19-.5-4.52-1.42l-.33-.21-2.73.71.73-2.67-.25-.37c-1.02-1.42-1.57-3.12-1.57-4.89 0-4.44 3.61-8.05 8.04-8.05zM9.474 8.01c-.18 0-.46.07-.7.33-.25.26-.95.93-.95 2.27 0 1.34.98 2.63 1.11 2.81.14.19 1.9 2.9 4.62 4.08.65.28 1.15.45 1.54.57.65.21 1.25.18 1.72.11.52-.08 1.6-.65 1.82-1.29.23-.63.23-1.18.16-1.29-.07-.11-.25-.18-.53-.32-.28-.14-1.19-.44-2.27-1.4-.84-.75-1.4-1.67-1.57-1.95-.17-.28-.02-.43.12-.57.13-.13.28-.32.42-.48.14-.16.19-.27.28-.46.09-.18.05-.35-.02-.48-.07-.14-.61-1.48-.84-2.02-.22-.54-.45-.46-.61-.47h-.49z"/>
+                    <path d="M12.004 2C6.51 2 2.014 6.5 2.014 12c0 2.13.67 4.13 1.81 5.79l-1.2 4.41 4.54-1.18c1.58.86 3.38 1.3 5.24 1.3 5.494 0 9.99-4.5 9.99-10S17.498 2 12.004 2zm0 1.95c4.43 0 8.04 3.61 8.04 8.05s-3.61 8.05-8.04 8.05c-1.63 0-3.19-.5-4.52-1.42l-.33-.21-2.73.71.73-2.67-.25-.37c-1.02-1.42-1.57-3.12-1.57-4.89 0-4.44 3.61-8.05 8.04-8.05zM9.474 8.01c-.18 0-.46.07-.7.33-.25.26-.95.93-.95 2.27 0 1.34.98 2.63 1.11 2.81.14.19 1.9 2.9 4.62 4.08.65.28 1.15.45 1.54.57.65.21 1.25.18 1.72.11.52-.08 1.6-.65 1.82-1.29.23-.63.23-1.18.16-1.29-.07-.11-.25-.18-.53-.32-.28-.14-1.19-.44-2.27-1.4-.84-.75-1.4-1.67-1.57-1.95-.17-.28-.02-.43.12-.57.13-.13.28-.32.42-.48.14-.16.19-.27.28-.46.09-.18.05-.35-.02-.48-.07-.14-.61-1.48-.84-2.02-.22-.54-.45-.46-.61-.47h-.49z" />
                   </svg>
                   WhatsApp Arama
                 </a>
-                
+
                 {/* WhatsApp Mesaj */}
                 <a
                   href={`https://wa.me/${phoneClean}`}
@@ -2042,11 +2436,11 @@ export default function Guests() {
                   onClick={() => setContactGuest(null)}
                 >
                   <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="currentColor" style={{ marginRight: '10px', color: '#22c55e' }}>
-                    <path d="M12.004 2C6.51 2 2.014 6.5 2.014 12c0 2.13.67 4.13 1.81 5.79l-1.2 4.41 4.54-1.18c1.58.86 3.38 1.3 5.24 1.3 5.494 0 9.99-4.5 9.99-10S17.498 2 12.004 2zm0 1.95c4.43 0 8.04 3.61 8.04 8.05s-3.61 8.05-8.04 8.05c-1.63 0-3.19-.5-4.52-1.42l-.33-.21-2.73.71.73-2.67-.25-.37c-1.02-1.42-1.57-3.12-1.57-4.89 0-4.44 3.61-8.05 8.04-8.05zM9.474 8.01c-.18 0-.46.07-.7.33-.25.26-.95.93-.95 2.27 0 1.34.98 2.63 1.11 2.81.14.19 1.9 2.9 4.62 4.08.65.28 1.15.45 1.54.57.65.21 1.25.18 1.72.11.52-.08 1.6-.65 1.82-1.29.23-.63.23-1.18.16-1.29-.07-.11-.25-.18-.53-.32-.28-.14-1.19-.44-2.27-1.4-.84-.75-1.4-1.67-1.57-1.95-.17-.28-.02-.43.12-.57.13-.13.28-.32.42-.48.14-.16.19-.27.28-.46.09-.18.05-.35-.02-.48-.07-.14-.61-1.48-.84-2.02-.22-.54-.45-.46-.61-.47h-.49z"/>
+                    <path d="M12.004 2C6.51 2 2.014 6.5 2.014 12c0 2.13.67 4.13 1.81 5.79l-1.2 4.41 4.54-1.18c1.58.86 3.38 1.3 5.24 1.3 5.494 0 9.99-4.5 9.99-10S17.498 2 12.004 2zm0 1.95c4.43 0 8.04 3.61 8.04 8.05s-3.61 8.05-8.04 8.05c-1.63 0-3.19-.5-4.52-1.42l-.33-.21-2.73.71.73-2.67-.25-.37c-1.02-1.42-1.57-3.12-1.57-4.89 0-4.44 3.61-8.05 8.04-8.05zM9.474 8.01c-.18 0-.46.07-.7.33-.25.26-.95.93-.95 2.27 0 1.34.98 2.63 1.11 2.81.14.19 1.9 2.9 4.62 4.08.65.28 1.15.45 1.54.57.65.21 1.25.18 1.72.11.52-.08 1.6-.65 1.82-1.29.23-.63.23-1.18.16-1.29-.07-.11-.25-.18-.53-.32-.28-.14-1.19-.44-2.27-1.4-.84-.75-1.4-1.67-1.57-1.95-.17-.28-.02-.43.12-.57.13-.13.28-.32.42-.48.14-.16.19-.27.28-.46.09-.18.05-.35-.02-.48-.07-.14-.61-1.48-.84-2.02-.22-.54-.45-.46-.61-.47h-.49z" />
                   </svg>
                   WhatsApp Mesaj
                 </a>
-                
+
                 {/* Instagram DM Mesaj */}
                 {contactGuest.InstagramLink && igUsername && (
                   <a
@@ -2072,22 +2466,22 @@ export default function Guests() {
       })()}
       {/* FULLSCREEN GUEST GALLERY IMAGE MODAL WITH 1/3 EDGE TAP & SWIPE */}
       {fullscreenGalleryIndex !== null && formData.Photos && formData.Photos[fullscreenGalleryIndex] && createPortal(
-        <div 
-          className="modal-overlay" 
-          style={{ 
-            backgroundColor: 'rgba(15, 23, 42, 0.9)', 
-            zIndex: 2500, 
-            display: 'flex', 
-            alignItems: 'center', 
+        <div
+          className="modal-overlay"
+          style={{
+            backgroundColor: 'rgba(15, 23, 42, 0.9)',
+            zIndex: 2500,
+            display: 'flex',
+            alignItems: 'center',
             justifyContent: 'center',
             backdropFilter: 'blur(8px)'
           }}
           onClick={() => setFullscreenGalleryIndex(null)}
         >
-          <div 
-            style={{ 
-              position: 'relative', 
-              maxWidth: '90vw', 
+          <div
+            style={{
+              position: 'relative',
+              maxWidth: '90vw',
               maxHeight: '90vh',
               display: 'flex',
               alignItems: 'center',
@@ -2132,7 +2526,7 @@ export default function Guests() {
             >
               {copiedPhotoKey === `guest-fs-${fullscreenGalleryIndex}` ? '✅ Kopyalandı!' : '📋 Kopyala'}
             </button>
-            <button 
+            <button
               type="button"
               className="close-btn"
               onClick={() => setFullscreenGalleryIndex(null)}
@@ -2156,8 +2550,8 @@ export default function Guests() {
             >
               &times;
             </button>
-            
-            <div 
+
+            <div
               style={{ position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: formData.Photos.length > 1 ? 'pointer' : 'default' }}
               onClick={(e) => {
                 if (!formData.Photos || formData.Photos.length <= 1) return;
@@ -2167,21 +2561,21 @@ export default function Guests() {
                 else if (ratio > 0.66) setFullscreenGalleryIndex(prev => (prev < formData.Photos.length - 1 ? prev + 1 : 0));
               }}
             >
-              <img 
-                src={formData.Photos[fullscreenGalleryIndex]} 
-                alt={`Tam Ekran Görünüm ${fullscreenGalleryIndex + 1}`} 
-                style={{ 
-                  maxWidth: '100%', 
-                  maxHeight: '85vh', 
+              <img
+                src={formData.Photos[fullscreenGalleryIndex]}
+                alt={`Tam Ekran Görünüm ${fullscreenGalleryIndex + 1}`}
+                style={{
+                  maxWidth: '100%',
+                  maxHeight: '85vh',
                   objectFit: 'contain',
                   borderRadius: '12px',
                   boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.5)',
                   userSelect: 'none',
                   WebkitUserSelect: 'none'
-                }} 
+                }}
                 draggable="false"
               />
-              
+
               {formData.Photos.length > 1 && (
                 <>
                   <div style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)', background: 'rgba(0,0,0,0.5)', color: 'white', borderRadius: '50%', width: '40px', height: '40px', display: 'flex', alignItems: 'center', justifyContent: 'center', pointerEvents: 'none', fontSize: '1.2rem' }}>❮</div>
@@ -2196,13 +2590,13 @@ export default function Guests() {
       )}
 
       {fullscreenImage && createPortal(
-        <div 
-          className="modal-overlay" 
-          style={{ 
-            backgroundColor: 'rgba(15, 23, 42, 0.92)', 
-            zIndex: 2600, 
-            display: 'flex', 
-            alignItems: 'center', 
+        <div
+          className="modal-overlay"
+          style={{
+            backgroundColor: 'rgba(15, 23, 42, 0.92)',
+            zIndex: 2600,
+            display: 'flex',
+            alignItems: 'center',
             justifyContent: 'center',
             backdropFilter: 'blur(8px)',
             cursor: 'zoom-out',
@@ -2210,10 +2604,10 @@ export default function Guests() {
           }}
           onClick={() => setFullscreenImage(null)}
         >
-          <div 
-            style={{ 
-              position: 'relative', 
-              maxWidth: '96vw', 
+          <div
+            style={{
+              position: 'relative',
+              maxWidth: '96vw',
               maxHeight: '96vh',
               display: 'flex',
               alignItems: 'center',
@@ -2248,7 +2642,7 @@ export default function Guests() {
             >
               {copiedPhotoKey === 'guest-prof-fs' ? '✅ Kopyalandı!' : '📋 Kopyala'}
             </button>
-            <button 
+            <button
               type="button"
               className="close-btn"
               onClick={() => setFullscreenImage(null)}
@@ -2275,18 +2669,18 @@ export default function Guests() {
             >
               &times;
             </button>
-            <img 
-              src={fullscreenImage} 
-              alt="Tam Ekran Görünüm" 
-              style={{ 
-                maxWidth: '94vw', 
-                maxHeight: '90vh', 
+            <img
+              src={fullscreenImage}
+              alt="Tam Ekran Görünüm"
+              style={{
+                maxWidth: '94vw',
+                maxHeight: '90vh',
                 width: 'auto',
                 height: 'auto',
                 objectFit: 'contain',
                 borderRadius: '12px',
                 boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.7)'
-              }} 
+              }}
             />
           </div>
         </div>,
@@ -2324,8 +2718,8 @@ export default function Guests() {
                   const venueStr = `${venueName}${cityName && cityName !== '-' ? ' (' + cityName + ')' : ''}`;
 
                   return (
-                    <div 
-                      key={gig.GigID || gig.id} 
+                    <div
+                      key={gig.GigID || gig.id}
                       className="guest-gig-card-item"
                       onClick={() => {
                         setGigsModalGuest(null);
@@ -2377,24 +2771,39 @@ export default function Guests() {
         document.body
       )}
 
-      {/* Quick Add School / Department Modal */}
+      {/* Quick Add School / Department / City / District Modal */}
       {quickParamModal && createPortal(
         <div className="modal-overlay" style={{ zIndex: 2300, display: 'flex', alignItems: 'center', justifyContent: 'center' }} onClick={() => setQuickParamModal(null)}>
           <div className="modal-content" style={{ maxWidth: '400px', width: '90%', margin: 'auto' }} onClick={(e) => e.stopPropagation()}>
             <div className="modal-header" style={{ marginBottom: '1rem', paddingBottom: '0.75rem' }}>
               <h2 style={{ fontSize: '1.1rem', margin: 0 }}>
-                {quickParamModal.type === 'school' ? '🏫 Yeni Okul Ekle' : '🎓 Yeni Bölüm Ekle'}
+                {quickParamModal.type === 'school' ? '🏫 Yeni Okul Ekle'
+                  : quickParamModal.type === 'department' ? '🎓 Yeni Bölüm Ekle'
+                    : quickParamModal.type === 'cyCity' ? '🇨🇾 Yeni Kıbrıs Şehri Ekle'
+                      : quickParamModal.type === 'cyDistrict' ? '🇨🇾 Yeni İlçe / Belde Ekle'
+                        : quickParamModal.type === 'trCity' ? '🇹🇷 Yeni İl Ekle'
+                          : '🇹🇷 Yeni İlçe Ekle'}
               </h2>
               <button type="button" className="close-btn" onClick={() => setQuickParamModal(null)}>&times;</button>
             </div>
             <form onSubmit={handleQuickAddParamSubmit}>
               <div className="form-group">
-                <label>{quickParamModal.type === 'school' ? 'Okul Adı' : 'Bölüm Adı'}</label>
+                <label>
+                  {quickParamModal.type === 'school' ? 'Okul Adı'
+                    : quickParamModal.type === 'department' ? 'Bölüm Adı'
+                      : (quickParamModal.type === 'cyCity' || quickParamModal.type === 'trCity') ? 'Şehir / İl Adı'
+                        : 'İlçe / Belde Adı'}
+                </label>
                 <input
                   type="text"
                   value={quickParamModal.value}
                   onChange={(e) => setQuickParamModal(prev => ({ ...prev, value: e.target.value }))}
-                  placeholder={quickParamModal.type === 'school' ? 'Örn: Yakın Doğu Üniversitesi...' : 'Örn: Bilgisayar Mühendisliği...'}
+                  placeholder={
+                    quickParamModal.type === 'school' ? 'Örn: Yakın Doğu Üniversitesi...'
+                      : quickParamModal.type === 'department' ? 'Örn: Bilgisayar Mühendisliği...'
+                        : (quickParamModal.type === 'cyCity' || quickParamModal.type === 'trCity') ? 'Örn: Girne, İstanbul...'
+                          : 'Örn: Alsancak, Kadıköy...'
+                  }
                   autoFocus
                   required
                 />
@@ -2408,6 +2817,14 @@ export default function Guests() {
         </div>,
         document.body
       )}
+
+      {/* Promise Add/Edit Modal */}
+      <PromiseModal
+        isOpen={promiseModalState.isOpen}
+        editingPromise={promiseModalState.editingPromise}
+        lockedGuest={promiseModalState.lockedGuest}
+        onClose={() => setPromiseModalState({ isOpen: false, editingPromise: null, lockedGuest: null })}
+      />
 
       {/* Guests List Related Guests Context Menu */}
       {listRelatedMenu && (() => {

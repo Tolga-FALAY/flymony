@@ -19,6 +19,9 @@ let _cities  = [];
 let _languages = [];
 let _schools = [];
 let _departments = [];
+let _locationCities = [];
+let _locationDistricts = [];
+let _guestPromises = [];
 let _notes   = [];
 let _songGenres = [];
 let _songCategories = [];
@@ -69,6 +72,9 @@ function _notify() {
       languages: _languages,
       schools: _schools,
       departments: _departments,
+      locationCities: _locationCities,
+      locationDistricts: _locationDistricts,
+      guestPromises: _guestPromises,
       notes: _notes,
       songGenres: _songGenres,
       songCategories: _songCategories,
@@ -100,6 +106,9 @@ const store = {
   get languages() { return _languages; },
   get schools()  { return _schools; },
   get departments() { return _departments; },
+  get locationCities() { return _locationCities; },
+  get locationDistricts() { return _locationDistricts; },
+  get guestPromises() { return _guestPromises; },
   get notes()    { return _notes; },
   get activeNotes() { return _notes.filter(n => !n.IsDeleted); },
   get deletedNotes() { return _notes.filter(n => !!n.IsDeleted); },
@@ -130,7 +139,12 @@ const store = {
         if (cachedData && cachedTime && (Date.now() - Number(cachedTime) < CACHE_DURATION)) {
           try {
             const parsed = JSON.parse(cachedData);
-            if (!Array.isArray(parsed.schools) || !Array.isArray(parsed.departments)) {
+            if (
+              !Array.isArray(parsed.schools) ||
+              !Array.isArray(parsed.departments) ||
+              !Array.isArray(parsed.locationCities) ||
+              !Array.isArray(parsed.guestPromises)
+            ) {
               throw new Error("Cache eksik alan içeriyor, yeniden yüklenecek.");
             }
             _artists = parsed.artists || [];
@@ -144,6 +158,9 @@ const store = {
             _languages = parsed.languages || [];
             _schools = parsed.schools || [];
             _departments = parsed.departments || [];
+            _locationCities = parsed.locationCities || [];
+            _locationDistricts = parsed.locationDistricts || [];
+            _guestPromises = parsed.guestPromises || [];
             _notes = parsed.notes || [];
             _songGenres = parsed.songGenres || [];
             _songCategories = parsed.songCategories || [];
@@ -159,7 +176,7 @@ const store = {
     }
 
     try {
-      const [artistsList, songsList, guestsList, requestsList, statusesList, venuesList, gigsList, citiesList, languagesList, schoolsList, departmentsList, notesList, songGenresList, songCategoriesList, songEmotionsList] = await Promise.all([
+      const [artistsList, songsList, guestsList, requestsList, statusesList, venuesList, gigsList, citiesList, languagesList, schoolsList, departmentsList, locationsRes, guestPromisesList, notesList, songGenresList, songCategoriesList, songEmotionsList] = await Promise.all([
         api.getArtists(),
         api.getSongs(),
         api.getGuests(),
@@ -171,6 +188,8 @@ const store = {
         api.getLanguages(),
         api.getSchools(),
         api.getDepartments(),
+        api.getLocations(),
+        api.getGuestPromises(),
         api.getNotes(),
         api.getSongGenres(),
         api.getSongCategories(),
@@ -223,10 +242,20 @@ const store = {
         InstagramLink:  g.InstagramLink  || '',
         City:           g.City           || '',
         CityTR:         g.CityTR         || '',
+        CyprusCityID:       g.CyprusCityID ? Number(g.CyprusCityID) : null,
+        CyprusCityName:     g.CyprusCityName || '',
+        CyprusDistrictID:   g.CyprusDistrictID ? Number(g.CyprusDistrictID) : null,
+        CyprusDistrictName: g.CyprusDistrictName || '',
+        TurkeyCityID:       g.TurkeyCityID ? Number(g.TurkeyCityID) : null,
+        TurkeyCityName:     g.TurkeyCityName || '',
+        TurkeyDistrictID:   g.TurkeyDistrictID ? Number(g.TurkeyDistrictID) : null,
+        TurkeyDistrictName: g.TurkeyDistrictName || '',
         SchoolID:       g.SchoolID ? Number(g.SchoolID) : null,
         SchoolName:     g.SchoolName     || '',
         DepartmentID:   g.DepartmentID ? Number(g.DepartmentID) : null,
         DepartmentName: g.DepartmentName || '',
+        LoyaltyLevel:   Number(g.LoyaltyLevel || 0),
+        LastInvitedAt:  g.LastInvitedAt || '',
         Notes:          g.Notes          || '',
         ProfilePicture: g.ProfilePicture || '',
         BirthDateDay:   g.BirthDateDay   || '',
@@ -363,6 +392,36 @@ const store = {
         (a.DepartmentName || '').toLocaleLowerCase('tr-TR')
           .localeCompare((b.DepartmentName || '').toLocaleLowerCase('tr-TR'), 'tr')
       );
+
+      // 9d. Parametrik Lokasyonları (Kıbrıs & Türkiye) yükle
+      _locationCities = (locationsRes?.cities || []).map(c => ({
+        LocationCityID: Number(c.LocationCityID),
+        Country: c.Country,
+        CityName: c.CityName
+      }));
+      _locationCities.sort((a, b) =>
+        (a.CityName || '').toLocaleLowerCase('tr-TR')
+          .localeCompare((b.CityName || '').toLocaleLowerCase('tr-TR'), 'tr')
+      );
+
+      _locationDistricts = (locationsRes?.districts || []).map(d => ({
+        LocationDistrictID: Number(d.LocationDistrictID),
+        LocationCityID: Number(d.LocationCityID),
+        DistrictName: d.DistrictName
+      }));
+      _locationDistricts.sort((a, b) =>
+        (a.DistrictName || '').toLocaleLowerCase('tr-TR')
+          .localeCompare((b.DistrictName || '').toLocaleLowerCase('tr-TR'), 'tr')
+      );
+
+      // 9e. Misafir Geliş Sözlerini yükle
+      _guestPromises = (guestPromisesList || []).map(p => ({
+        ...p,
+        PromiseID: Number(p.PromiseID),
+        GuestID: Number(p.GuestID),
+        TargetVenueID: p.TargetVenueID ? Number(p.TargetVenueID) : null,
+        CompletedGigID: p.CompletedGigID ? Number(p.CompletedGigID) : null
+      }));
 
       // 10. Notları yükle
       _notes = (notesList || []).map(n => ({
@@ -742,6 +801,79 @@ const store = {
 
   removeDepartment(id) {
     _departments = _departments.filter(d => d.DepartmentID !== id);
+    _notify();
+  },
+
+  // ── Parametrik Lokasyon mutasyonları ─────────────────────────────────────
+  addLocationCity(city) {
+    _locationCities.push({
+      LocationCityID: Number(city.LocationCityID),
+      Country: city.Country,
+      CityName: city.CityName
+    });
+    _locationCities.sort((a, b) =>
+      (a.CityName || '').toLocaleLowerCase('tr-TR')
+        .localeCompare((b.CityName || '').toLocaleLowerCase('tr-TR'), 'tr')
+    );
+    _notify();
+  },
+
+  addLocationDistrict(district) {
+    _locationDistricts.push({
+      LocationDistrictID: Number(district.LocationDistrictID),
+      LocationCityID: Number(district.LocationCityID),
+      DistrictName: district.DistrictName
+    });
+    _locationDistricts.sort((a, b) =>
+      (a.DistrictName || '').toLocaleLowerCase('tr-TR')
+        .localeCompare((b.DistrictName || '').toLocaleLowerCase('tr-TR'), 'tr')
+    );
+    _notify();
+  },
+
+  // ── Misafir Davet & Geliş Sözü mutasyonları ──────────────────────────────
+  markGuestInvited(guestId, invitedAtIso) {
+    const id = Number(guestId);
+    const idx = _guests.findIndex(g => Number(g.GuestID) === id);
+    if (idx !== -1) {
+      _guests[idx] = { ..._guests[idx], LastInvitedAt: invitedAtIso || new Date().toISOString() };
+    }
+    _notify();
+  },
+
+  addGuestPromise(promise) {
+    _guestPromises.unshift({
+      ...promise,
+      PromiseID: Number(promise.PromiseID),
+      GuestID: Number(promise.GuestID)
+    });
+    if (promise.Status === 'Davet Edildi' && promise.InvitedAt) {
+      const idx = _guests.findIndex(g => Number(g.GuestID) === Number(promise.GuestID));
+      if (idx !== -1) {
+        _guests[idx] = { ..._guests[idx], LastInvitedAt: promise.InvitedAt };
+      }
+    }
+    _notify();
+  },
+
+  updateGuestPromise(promiseId, updated) {
+    const id = Number(promiseId);
+    const idx = _guestPromises.findIndex(p => Number(p.PromiseID) === id);
+    if (idx !== -1) {
+      _guestPromises[idx] = { ..._guestPromises[idx], ...updated, PromiseID: id };
+      if (updated.Status === 'Davet Edildi' && updated.InvitedAt) {
+        const gIdx = _guests.findIndex(g => Number(g.GuestID) === Number(_guestPromises[idx].GuestID));
+        if (gIdx !== -1) {
+          _guests[gIdx] = { ..._guests[gIdx], LastInvitedAt: updated.InvitedAt };
+        }
+      }
+    }
+    _notify();
+  },
+
+  removeGuestPromise(promiseId) {
+    const id = Number(promiseId);
+    _guestPromises = _guestPromises.filter(p => Number(p.PromiseID) !== id);
     _notify();
   },
 

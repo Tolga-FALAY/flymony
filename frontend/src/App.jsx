@@ -4,6 +4,7 @@ import Songs from './components/Songs';
 import Guests from './components/Guests';
 import Requests from './components/Requests';
 import Gigs from './components/Gigs';
+import InviteTracker from './components/InviteTracker';
 import OtherOperations from './components/OtherOperations';
 import Parameters from './components/Parameters';
 import Notes from './components/Notes';
@@ -54,6 +55,16 @@ const NAV_ITEMS = [
     )
   },
   {
+    key: 'invites',
+    label: 'Davet & Takip',
+    icon: (
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
+        <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+      </svg>
+    )
+  },
+  {
     key: 'songs',
     label: 'Şarkılar',
     icon: (
@@ -99,7 +110,7 @@ const NAV_ITEMS = [
   }
 ];
 
-const VALID_TABS = ['requests', 'gigs', 'songs', 'artists', 'guests', 'otherOperations', 'parameters', 'notes'];
+const VALID_TABS = ['requests', 'gigs', 'songs', 'artists', 'guests', 'invites', 'otherOperations', 'parameters', 'notes'];
 
 function getInitialTab() {
   try {
@@ -205,16 +216,21 @@ function App() {
     songs: 0,
     artists: 0,
     guests: 0,
-    gigs: 0
+    gigs: 0,
+    invites: 0
   });
 
   const updateCounts = () => {
+    const activePromisesCount = (store.guestPromises || []).filter(
+      p => p && (p.Status === 'Bekliyor' || p.Status === 'Davet Edildi')
+    ).length;
     setCounts({
       requests: (store.requests || []).length,
       songs:    (store.songs || []).length,
       artists:  (store.artists || []).length,
       guests:   (store.guests || []).length,
-      gigs:     (store.gigs || []).length
+      gigs:     (store.gigs || []).length,
+      invites:  activePromisesCount
     });
     setNotesCount((store.activeNotes || []).length);
   };
@@ -497,6 +513,7 @@ function App() {
           <div style={{ display: activeTab === 'requests' ? 'block' : 'none' }}><Requests /></div>
           <div style={{ display: activeTab === 'gigs' ? 'block' : 'none' }}><Gigs /></div>
           <div style={{ display: activeTab === 'guests' ? 'block' : 'none' }}><Guests /></div>
+          <div style={{ display: activeTab === 'invites' ? 'block' : 'none' }}><InviteTracker /></div>
           <div style={{ display: activeTab === 'songs' ? 'block' : 'none' }}><Songs /></div>
           <div style={{ display: activeTab === 'artists' ? 'block' : 'none' }}><Artists /></div>
           <div style={{ display: activeTab === 'otherOperations' ? 'block' : 'none' }}><OtherOperations /></div>

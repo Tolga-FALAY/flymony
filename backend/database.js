@@ -3,6 +3,7 @@ import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
 import { initializeAuthDB } from './auth.js';
+import { CYPRUS_LOCATIONS, TURKEY_LOCATIONS, normalizeTrText } from './locationsSeed.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -87,8 +88,14 @@ export const initializeDB = () => {
             Notes TEXT,
             City TEXT,
             CityTR TEXT,
+            CyprusCityID INTEGER,
+            CyprusDistrictID INTEGER,
+            TurkeyCityID INTEGER,
+            TurkeyDistrictID INTEGER,
             SchoolID INTEGER,
             DepartmentID INTEGER,
+            LoyaltyLevel INTEGER DEFAULT 0,
+            LastInvitedAt DATETIME,
             ProfilePicture TEXT,
             BirthDateDay INTEGER,
             BirthDateMonth INTEGER,
@@ -312,8 +319,14 @@ export const initializeDB = () => {
             { name: 'Notes', type: 'TEXT' },
             { name: 'City', type: 'TEXT' },
             { name: 'CityTR', type: 'TEXT' },
+            { name: 'CyprusCityID', type: 'INTEGER' },
+            { name: 'CyprusDistrictID', type: 'INTEGER' },
+            { name: 'TurkeyCityID', type: 'INTEGER' },
+            { name: 'TurkeyDistrictID', type: 'INTEGER' },
             { name: 'SchoolID', type: 'INTEGER' },
             { name: 'DepartmentID', type: 'INTEGER' },
+            { name: 'LoyaltyLevel', type: 'INTEGER DEFAULT 0' },
+            { name: 'LastInvitedAt', type: 'DATETIME' },
             { name: 'ProfilePicture', type: 'TEXT' },
             { name: 'BirthDateDay', type: 'INTEGER' },
             { name: 'BirthDateMonth', type: 'INTEGER' },
@@ -1917,6 +1930,173 @@ export const initializeDB = () => {
         `);
     } catch (e) {
         console.error("Migration error while creating Schools/Departments tables:", e);
+    }
+
+    // ----------------------------------------------------
+    // PARAMETRIC LOCATIONS (CYPRUS & TURKEY) + GUEST PROMISES
+    // ----------------------------------------------------
+    try {
+        db.exec(`
+            CREATE TABLE IF NOT EXISTS LocationCities (
+                LocationCityID INTEGER PRIMARY KEY AUTOINCREMENT,
+                Country TEXT NOT NULL CHECK(Country IN ('CY', 'TR')),
+                CityName TEXT NOT NULL,
+                UNIQUE(Country, CityName)
+            );
+
+            CREATE TABLE IF NOT EXISTS LocationDistricts (
+                LocationDistrictID INTEGER PRIMARY KEY AUTOINCREMENT,
+                LocationCityID INTEGER NOT NULL,
+                DistrictName TEXT NOT NULL,
+                UNIQUE(LocationCityID, DistrictName),
+                FOREIGN KEY (LocationCityID) REFERENCES LocationCities(LocationCityID) ON DELETE CASCADE
+            );
+
+            CREATE TABLE IF NOT EXISTS Guest_Promises (
+                PromiseID INTEGER PRIMARY KEY AUTOINCREMENT,
+                GuestID INTEGER NOT NULL,
+                Note TEXT NOT NULL,
+                TargetDate TEXT,
+                TargetPeriodLabel TEXT,
+                TargetCityName TEXT,
+                TargetVenueID INTEGER,
+                Status TEXT NOT NULL DEFAULT 'Bekliyor',
+                PromisedAt DATETIME DEFAULT CURRENT_TIMESTAMP,
+                InvitedAt DATETIME,
+                CompletedGigID INTEGER,
+                CreatedAt DATETIME DEFAULT CURRENT_TIMESTAMP,
+                UpdatedAt DATETIME DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (GuestID) REFERENCES Guests(GuestID) ON DELETE CASCADE,
+                FOREIGN KEY (TargetVenueID) REFERENCES Venues(VenueID) ON DELETE SET NULL
+            );
+        `);
+
+        // Seed Cyprus & Turkey Cities/Districts if empty
+        const locCount = db.prepare('SELECT COUNT(*) as count FROM LocationCities').get().count;
+        if (locCount === 0) {
+            const insCity = db.prepare('INSERT OR IGNORE INTO LocationCities (Country, CityName) VALUES (?, ?)');
+            const getCity = db.prepare('SELECT LocationCityID FROM LocationCities WHERE Country = ? AND CityName = ?');
+            const insDist = db.prepare('INSERT OR IGNORE INTO LocationDistricts (LocationCityID, DistrictName) VALUES (?, ?)');
+
+            const seedTx = db.transaction(() => {
+                for (const [cityName, districts] of Object.entries(CYPRUS_LOCATIONS)) {
+                    insCity.run('CY', cityName);
+                    const row = getCity.get('CY', cityName);
+                    if (row) {
+                        for (const d of districts) {
+                            insDist.run(row.LocationCityID, d);
+                        }
+                    }
+                }
+                for (const [cityName, districts] of Object.entries(TURKEY_LOCATIONS)) {
+                    insCity.run('TR', cityName);
+                    const row = getCity.get('TR', cityName);
+                    if (row) {
+                        for (const d of districts) {
+                            insDist.run(row.LocationCityID, d);
+                        }
+                    }
+                }
+            });
+            seedTx();
+            console.log('[DB Seed] Kıbrıs ve Türkiye şehir/ilçe listeleri oluşturuldu.');
+        }
+
+        // One-time safe auto-mapping of existing legacy Guests.City & Guests.CityTR text into parametric IDs
+        const unmappedGuests = db.prepare(`
+            SELECT GuestID, City, CityTR, CyprusCityID, CyprusDistrictID, TurkeyCityID, TurkeyDistrictID
+            FROM Guests
+            WHERE (City IS NOT NULL AND TRIM(City) != '' AND CyprusCityID IS NULL)
+               OR (CityTR IS NOT NULL AND TRIM(CityTR) != '' AND TurkeyCityID IS NULL)
+        `).all();
+
+        if (unmappedGuests.length > 0) {
+            const allCities = db.prepare('SELECT * FROM LocationCities').all();
+            const allDistricts = db.prepare('SELECT * FROM LocationDistricts').all();
+
+            const matchLocation = (rawText, country) => {
+                if (!rawText || !String(rawText).trim()) return { cityId: null, districtId: null };
+                const parts = String(rawText)
+                    .split(/[\n\/,\-]+/)
+                    .map(p => p.trim())
+                    .filter(Boolean);
+                if (parts.length === 0) return { cityId: null, districtId: null };
+
+                const countryCities = allCities.filter(c => c.Country === country);
+                const cityByNorm = new Map();
+                countryCities.forEach(c => cityByNorm.set(normalizeTrText(c.CityName), c));
+
+                // Common aliases (e.g. Magusa -> Gazimağusa, Mağusa -> Gazimağusa, Kibris, etc.)
+                const aliases = country === 'CY'
+                    ? { 'magusa': 'gazimagusa', 'magosa': 'gazimagusa', 'gazimagosa': 'gazimagusa', 'famagusta': 'gazimagusa', 'kyrenia': 'girne', 'nicosia': 'lefkosa', 'morphou': 'guzelyurt' }
+                    : { 'icel': 'mersin', 'urfa': 'sanliurfa', 'antep': 'gaziantep', 'maras': 'kahramanmaras', 'izmit': 'kocaeli', 'adapazari': 'sakarya', 'antakya': 'hatay' };
+
+                const resolveCity = (text) => {
+                    const norm = normalizeTrText(text);
+                    const mapped = aliases[norm] || norm;
+                    return cityByNorm.get(mapped) || null;
+                };
+
+                let matchedCity = resolveCity(parts[0]);
+                let matchedDistrict = null;
+
+                if (matchedCity) {
+                    if (parts.length > 1) {
+                        const cityDists = allDistricts.filter(d => d.LocationCityID === matchedCity.LocationCityID);
+                        const distNorm = normalizeTrText(parts[1]);
+                        matchedDistrict = cityDists.find(d => {
+                            const dn = normalizeTrText(d.DistrictName);
+                            return dn === distNorm || dn.startsWith(distNorm + ' ') || dn.includes(distNorm);
+                        }) || null;
+                    }
+                } else {
+                    // Maybe the user wrote only a district/town name like "Alsancak" or "Kadıköy"
+                    const p0Norm = normalizeTrText(parts[0]);
+                    const cityIdsSet = new Set(countryCities.map(c => c.LocationCityID));
+                    const candidateDists = allDistricts.filter(d =>
+                        cityIdsSet.has(d.LocationCityID) && normalizeTrText(d.DistrictName) === p0Norm
+                    );
+                    if (candidateDists.length === 1) {
+                        matchedDistrict = candidateDists[0];
+                        matchedCity = countryCities.find(c => c.LocationCityID === matchedDistrict.LocationCityID) || null;
+                    }
+                }
+
+                return {
+                    cityId: matchedCity ? matchedCity.LocationCityID : null,
+                    districtId: matchedDistrict ? matchedDistrict.LocationDistrictID : null
+                };
+            };
+
+            const updCy = db.prepare('UPDATE Guests SET CyprusCityID = ?, CyprusDistrictID = ? WHERE GuestID = ?');
+            const updTr = db.prepare('UPDATE Guests SET TurkeyCityID = ?, TurkeyDistrictID = ? WHERE GuestID = ?');
+
+            const migrateTx = db.transaction(() => {
+                let mappedCount = 0;
+                for (const g of unmappedGuests) {
+                    if (g.City && !g.CyprusCityID) {
+                        const res = matchLocation(g.City, 'CY');
+                        if (res.cityId) {
+                            updCy.run(res.cityId, res.districtId, g.GuestID);
+                            mappedCount++;
+                        }
+                    }
+                    if (g.CityTR && !g.TurkeyCityID) {
+                        const res = matchLocation(g.CityTR, 'TR');
+                        if (res.cityId) {
+                            updTr.run(res.cityId, res.districtId, g.GuestID);
+                            mappedCount++;
+                        }
+                    }
+                }
+                if (mappedCount > 0) {
+                    console.log(`[DB Migration] ${mappedCount} mevcut misafir şehir kaydı otomatik olarak parametrik şehirlere eşleştirildi.`);
+                }
+            });
+            migrateTx();
+        }
+    } catch (e) {
+        console.error("Migration error while creating LocationCities/LocationDistricts/Guest_Promises:", e);
     }
 
     console.log("Database tables initialized.");

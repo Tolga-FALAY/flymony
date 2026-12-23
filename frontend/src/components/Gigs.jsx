@@ -12,12 +12,26 @@ import {
   getUploadsUrl,
   copyImageToClipboard
 } from '../utils/chordUtils';
+import {
+  getLoyaltyMeta,
+  isPromiseActive,
+  computeGuestAttendanceStats,
+  normalizeTrText,
+  formatTrDate,
+  cleanPhoneForWhatsapp,
+  extractInstagramUsername,
+  formatGuestLocationDisplay
+} from '../utils/guestMeta';
 
 export default function Gigs() {
   const [gigs, setGigs] = useState([]);
   const [songs, setSongs] = useState([]);
   const [guests, setGuests] = useState([]);
   const [requests, setRequests] = useState([]);
+  const [guestPromises, setGuestPromises] = useState([]);
+  const [isInviteCandidatesOpen, setIsInviteCandidatesOpen] = useState(false);
+  const [inviteCandidatesShowCityFans, setInviteCandidatesShowCityFans] = useState(true);
+  const [inviteCandidateContact, setInviteCandidateContact] = useState(null);
   const [liveRequestersModal, setLiveRequestersModal] = useState(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingGig, setEditingGig] = useState(null);
@@ -279,6 +293,7 @@ export default function Gigs() {
       setSongs([...store.songs]);
       setGuests([...store.guests]);
       setRequests([...store.requests]);
+      setGuestPromises([...(store.guestPromises || [])]);
     };
     if (store.isLoaded) {
       syncFromStore();
@@ -658,6 +673,162 @@ export default function Gigs() {
     }));
   };
 
+  // --- Invite Candidates for Open Gig Modal & Auto Promise Completion ---
+  const promptCompleteGuestPromises = async (guestId, guestName) => {
+    const activeList = (store.guestPromises || guestPromises || []).filter(
+      p => Number(p.GuestID) === Number(guestId) && isPromiseActive(p)
+    );
+    if (activeList.length === 0) return;
+
+    const previewLines = activeList
+      .slice(0, 3)
+      .map(p => `• "${p.Note}"${p.TargetDate ? ` (${formatTrDate(p.TargetDate)})` : ''}`)
+      .join('\n');
+    const extraNote = activeList.length > 3 ? `\n(+${activeList.length - 3} söz daha)` : '';
+
+    const confirmed = window.confirm(
+      `${guestName || 'Bu misafir'} için aktif geliş sözü bulunuyor:\n\n${previewLines}${extraNote}\n\nBu söz(ler)i "✅ Geldi" olarak işaretlemek ister misiniz?`
+    );
+    if (!confirmed) return;
+
+    try {
+      for (const p of activeList) {
+        const updated = await api.updateGuestPromise(p.PromiseID, {
+          ...p,
+          Status: 'Geldi',
+          CompletedGigID: editingGig?.GigID || null
+        });
+        store.updateGuestPromise(p.PromiseID, updated);
+      }
+    } catch (err) {
+      alert('Geliş sözü güncellenirken hata oluştu: ' + err.message);
+    }
+  };
+
+  const handleMarkCandidateInvited = async (guestId, promiseObj = null) => {
+    try {
+      const res = await api.markGuestInvited(guestId);
+      store.markGuestInvited(guestId, res.LastInvitedAt);
+      if (promiseObj && isPromiseActive(promiseObj) && promiseObj.Status !== 'Davet Edildi') {
+        const updated = await api.updateGuestPromise(promiseObj.PromiseID, {
+          ...promiseObj,
+          Status: 'Davet Edildi'
+        });
+        store.updateGuestPromise(promiseObj.PromiseID, updated);
+      }
+    } catch (err) {
+      alert('Davet işaretleme hatası: ' + err.message);
+    }
+  };
+
+  const gigInviteCandidates = useMemo(() => {
+    if (!isModalOpen) {
+      return { venue: null, datePromises: [], locationPromises: [], missedFans: [], totalUniqueCount: 0 };
+    }
+    const currentVenue = (store.venues || []).find(v => Number(v.VenueID) === Number(formData.VenueID)) || null;
+    const venueCityName = currentVenue?.CityName && currentVenue.CityName !== '-' ? currentVenue.CityName : '';
+    const venueCityNorm = normalizeTrText(venueCityName);
+
+    const gigDateObj = formData.GigDate ? new Date(formData.GigDate) : new Date();
+    const refMs = !isNaN(gigDateObj.getTime()) ? gigDateObj.getTime() : Date.now();
+    const upperWindowMs = refMs + 7 * 24 * 60 * 60 * 1000;
+
+    const alreadyInGigSet = new Set(
+      (formData.Guests || []).filter(g => g.GuestID).map(g => Number(g.GuestID))
+    );
+    const guestLookup = new Map();
+    guests.forEach(g => guestLookup.set(Number(g.GuestID), g));
+
+    const statsCache = new Map();
+    const getStats = (gid) => {
+      if (!statsCache.has(gid)) {
+        statsCache.set(gid, computeGuestAttendanceStats(gid, gigs));
+      }
+      return statsCache.get(gid);
+    };
+
+    const usedPromiseIds = new Set();
+    const coveredGuestIds = new Set();
+
+    // 1. Promises whose TargetDate fits this gig (overdue or within +7 days of GigDate)
+    const datePromises = [];
+    guestPromises.forEach(p => {
+      if (!isPromiseActive(p) || !p.TargetDate) return;
+      const gid = Number(p.GuestID);
+      if (alreadyInGigSet.has(gid)) return;
+      const targetMs = new Date(p.TargetDate).getTime();
+      if (isNaN(targetMs) || targetMs > upperWindowMs) return;
+      const guest = guestLookup.get(gid);
+      if (!guest) return;
+      usedPromiseIds.add(p.PromiseID);
+      coveredGuestIds.add(gid);
+      datePromises.push({ promise: p, guest, stats: getStats(gid) });
+    });
+    datePromises.sort((a, b) => (a.promise.TargetDate || '').localeCompare(b.promise.TargetDate || ''));
+
+    // 2. Promises triggered by this gig's venue or city
+    const locationPromises = [];
+    guestPromises.forEach(p => {
+      if (!isPromiseActive(p) || usedPromiseIds.has(p.PromiseID)) return;
+      const gid = Number(p.GuestID);
+      if (alreadyInGigSet.has(gid)) return;
+      const matchVenue = formData.VenueID && p.TargetVenueID && Number(p.TargetVenueID) === Number(formData.VenueID);
+      const matchCity = venueCityNorm && p.TargetCityName && normalizeTrText(p.TargetCityName) === venueCityNorm;
+      if (!matchVenue && !matchCity) return;
+      const guest = guestLookup.get(gid);
+      if (!guest) return;
+      coveredGuestIds.add(gid);
+      locationPromises.push({ promise: p, guest, stats: getStats(gid) });
+    });
+
+    // 3. Super Fans / Very Liked who haven't come in 30+ days, plus fans living in this gig's city
+    const missedFans = [];
+    guests.forEach(g => {
+      const gid = Number(g.GuestID);
+      if (alreadyInGigSet.has(gid) || coveredGuestIds.has(gid)) return;
+      const lvl = Number(g.LoyaltyLevel || 0);
+      if (lvl < 1) return;
+
+      const stats = getStats(gid);
+      const guestCitiesNorm = normalizeTrText([
+        g.CyprusCityName,
+        g.City,
+        g.TurkeyCityName,
+        g.CityTR
+      ].filter(Boolean).join(' '));
+      const inGigCity = Boolean(venueCityNorm && guestCitiesNorm.includes(venueCityNorm));
+      const isLongAbsentHighFan = lvl >= 2 && (stats.daysSinceLast === null || stats.daysSinceLast >= 30);
+      const isCityFan = inviteCandidatesShowCityFans && inGigCity && lvl >= 1;
+
+      if (isLongAbsentHighFan || isCityFan) {
+        missedFans.push({ guest: g, stats, inGigCity });
+      }
+    });
+    missedFans.sort((a, b) => {
+      if (a.inGigCity !== b.inGigCity) return a.inGigCity ? -1 : 1;
+      const lvlDiff = Number(b.guest.LoyaltyLevel || 0) - Number(a.guest.LoyaltyLevel || 0);
+      if (lvlDiff !== 0) return lvlDiff;
+      const da = a.stats.daysSinceLast === null ? 999999 : a.stats.daysSinceLast;
+      const db = b.stats.daysSinceLast === null ? 999999 : b.stats.daysSinceLast;
+      return db - da;
+    });
+
+    const uniqueIds = new Set([
+      ...datePromises.map(x => Number(x.guest.GuestID)),
+      ...locationPromises.map(x => Number(x.guest.GuestID)),
+      ...missedFans.map(x => Number(x.guest.GuestID))
+    ]);
+
+    return {
+      venue: currentVenue,
+      venueCityName,
+      datePromises,
+      locationPromises,
+      missedFans,
+      totalUniqueCount: uniqueIds.size
+    };
+  }, [isModalOpen, formData.VenueID, formData.GigDate, formData.Guests, guests, gigs, guestPromises, inviteCandidatesShowCityFans]);
+
   // --- Guest & Table management inside Gig Editor ---
   const addGuestToGig = (guest) => {
     if (formData.Guests.some(g => g.GuestID === guest.GuestID)) {
@@ -678,11 +849,14 @@ export default function Gigs() {
       Guests: [...prev.Guests, newGuestEntry]
     }));
     setGuestSearchText('');
+    setTimeout(() => promptCompleteGuestPromises(guest.GuestID, guest.FullName), 60);
   };
 
   const addGuestsToTable = (guestsToAdd, tableName) => {
     const list = Array.isArray(guestsToAdd) ? guestsToAdd : [guestsToAdd];
     const targetTable = tableName || 'Masa 1';
+    const existingIdsBefore = new Set(formData.Guests.filter(g => g.GuestID).map(g => Number(g.GuestID)));
+    const newlyAddedSingle = list.length === 1 && list[0]?.GuestID && !existingIdsBefore.has(Number(list[0].GuestID)) ? list[0] : null;
     setFormData(prev => {
       const existingIds = new Set(prev.Guests.filter(g => g.GuestID).map(g => Number(g.GuestID)));
       const newEntries = [];
@@ -718,6 +892,9 @@ export default function Gigs() {
         Guests: updatedGuests
       };
     });
+    if (newlyAddedSingle) {
+      setTimeout(() => promptCompleteGuestPromises(newlyAddedSingle.GuestID, newlyAddedSingle.FullName), 60);
+    }
   };
 
   const addAnonymousGuestPerson = () => {
@@ -2386,8 +2563,8 @@ export default function Gigs() {
                   />
                 </div>
 
-                {/* SAĞ TARAF: Akor Export ve Next Week Butonları */}
-                <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', gap: '0.65rem', paddingTop: '1.25rem' }}>
+                {/* SAĞ TARAF: Akor Export, Next Week ve Davet Adayları Butonları */}
+                <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', gap: '0.5rem', paddingTop: '1.25rem' }}>
                   <button
                     type="button"
                     className="btn btn-outline"
@@ -2398,9 +2575,9 @@ export default function Gigs() {
                       alignItems: 'center',
                       justifyContent: 'center',
                       gap: '0.4rem',
-                      height: '42px',
+                      height: '38px',
                       fontWeight: 700,
-                      fontSize: '0.85rem',
+                      fontSize: '0.83rem',
                       borderRadius: '8px',
                       whiteSpace: 'nowrap',
                       opacity: isExportingChords ? 0.7 : 1,
@@ -2419,15 +2596,37 @@ export default function Gigs() {
                       alignItems: 'center',
                       justifyContent: 'center',
                       gap: '0.4rem',
-                      height: '42px',
+                      height: '38px',
                       fontWeight: 700,
-                      fontSize: '0.85rem',
+                      fontSize: '0.83rem',
                       borderRadius: '8px',
                       whiteSpace: 'nowrap'
                     }}
                     title="Next Week"
                   >
                     ⏭️ Next Week
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-outline"
+                    onClick={() => setIsInviteCandidatesOpen(true)}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: '0.35rem',
+                      height: '38px',
+                      fontWeight: 700,
+                      fontSize: '0.81rem',
+                      borderRadius: '8px',
+                      whiteSpace: 'nowrap',
+                      background: gigInviteCandidates.totalUniqueCount > 0 ? 'rgba(245, 158, 11, 0.14)' : undefined,
+                      borderColor: gigInviteCandidates.totalUniqueCount > 0 ? 'rgba(217, 119, 6, 0.55)' : undefined,
+                      color: gigInviteCandidates.totalUniqueCount > 0 ? '#b45309' : undefined
+                    }}
+                    title="Bu sahnenin tarihine, şehrine ve beğeni durumuna göre davet edebileceğiniz misafirleri gör"
+                  >
+                    📣 Davet ({gigInviteCandidates.totalUniqueCount})
                   </button>
                 </div>
               </div>
@@ -5617,6 +5816,270 @@ export default function Gigs() {
           document.body
         );
       })()}
+      {/* Davet Adayları Portal Modal */}
+      {isModalOpen && isInviteCandidatesOpen && createPortal(
+        <div
+          className="modal-overlay"
+          style={{ zIndex: 2480, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+          onClick={() => setIsInviteCandidatesOpen(false)}
+        >
+          <div
+            className="modal-content"
+            style={{ maxWidth: '720px', width: '95%', maxHeight: '88vh', display: 'flex', flexDirection: 'column', overflow: 'hidden', margin: 'auto' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="modal-header" style={{ marginBottom: '0.75rem', paddingBottom: '0.65rem', flexShrink: 0 }}>
+              <div>
+                <h2 style={{ fontSize: '1.12rem', margin: 0 }}>
+                  📣 Bu Sahne İçin Davet Adayları ({gigInviteCandidates.totalUniqueCount})
+                </h2>
+                <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginTop: '3px' }}>
+                  {formData.GigDate ? formatGigDateWithDay(formData.GigDate) : 'Tarih seçilmedi'}
+                  {gigInviteCandidates.venue ? ` • ${gigInviteCandidates.venue.VenueName}${gigInviteCandidates.venueCityName ? ` (${gigInviteCandidates.venueCityName})` : ''}` : ''}
+                </div>
+              </div>
+              <button type="button" className="close-btn" onClick={() => setIsInviteCandidatesOpen(false)}>&times;</button>
+            </div>
+
+            <div style={{ overflowY: 'auto', flex: 1, display: 'flex', flexDirection: 'column', gap: '1rem', paddingRight: '4px' }}>
+              {(() => {
+                const renderCandidateRow = (guest, stats, promiseObj = null, extraTag = null) => {
+                  const lMeta = getLoyaltyMeta(guest.LoyaltyLevel);
+                  const pic = guest.ProfilePicture ? getUploadsUrl(guest.ProfilePicture) : '';
+                  const locText = [formatGuestLocationDisplay(guest, 'CY').replace('\n', ' / '), formatGuestLocationDisplay(guest, 'TR').replace('\n', ' / ')].filter(Boolean).join(' • ');
+                  return (
+                    <div
+                      key={`${guest.GuestID}_${promiseObj?.PromiseID || 'fan'}`}
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        flexWrap: 'wrap',
+                        gap: '0.5rem',
+                        padding: '0.55rem 0.7rem',
+                        borderRadius: '10px',
+                        background: 'var(--surface)',
+                        border: '1px solid var(--border)'
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', flex: '1 1 260px', minWidth: 0 }}>
+                        {pic ? (
+                          <img
+                            src={pic}
+                            alt={guest.FullName}
+                            onClick={() => setFullscreenGuestProfilePic({ src: pic, name: guest.FullName })}
+                            style={{ width: '32px', height: '32px', borderRadius: '50%', objectFit: 'cover', cursor: 'pointer', flexShrink: 0, border: '1px solid var(--border-strong)' }}
+                          />
+                        ) : (
+                          <div style={{ width: '32px', height: '32px', borderRadius: '50%', background: 'var(--surface-muted)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontWeight: 700, fontSize: '0.82rem', color: 'var(--text-muted)', flexShrink: 0 }}>
+                            {(guest.FirstName || guest.FullName || '?').charAt(0).toUpperCase()}
+                          </div>
+                        )}
+                        <div style={{ minWidth: 0 }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', flexWrap: 'wrap' }}>
+                            <strong style={{ fontSize: '0.88rem', color: 'var(--text-main)' }}>{guest.FullName}</strong>
+                            {lMeta.value > 0 && (
+                              <span style={{ padding: '1px 6px', borderRadius: '999px', fontSize: '0.7rem', fontWeight: 700, background: lMeta.bg, color: lMeta.color, border: `1px solid ${lMeta.border}` }}>
+                                {lMeta.icon} {lMeta.shortLabel}
+                              </span>
+                            )}
+                            {extraTag}
+                            {guest.LastInvitedAt && (
+                              <span style={{ fontSize: '0.7rem', color: '#6d28d9', fontWeight: 600 }}>
+                                📩 {formatTrDate(guest.LastInvitedAt)}
+                              </span>
+                            )}
+                          </div>
+                          {promiseObj && (
+                            <div style={{ fontSize: '0.79rem', color: '#0369a1', fontStyle: 'italic', marginTop: '2px' }}>
+                              &ldquo;{promiseObj.Note}&rdquo;{promiseObj.TargetDate ? ` (${formatTrDate(promiseObj.TargetDate)})` : ''}
+                            </div>
+                          )}
+                          <div style={{ fontSize: '0.73rem', color: 'var(--text-muted)', marginTop: '2px' }}>
+                            {stats?.lastGig ? `Son sahne: ${formatTrDate(stats.lastGig.dateStr)} (${stats.daysSinceLast}g önce)` : 'Henüz sahne kaydı yok'}
+                            {locText ? ` • ${locText}` : ''}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div style={{ display: 'flex', gap: '0.3rem', flexWrap: 'wrap' }}>
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-outline"
+                          style={{ padding: '0.24rem 0.5rem', fontSize: '0.75rem' }}
+                          onClick={() => setInviteCandidateContact({ guest, promise: promiseObj })}
+                        >
+                          💬 İletişim
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-outline"
+                          style={{ padding: '0.24rem 0.5rem', fontSize: '0.75rem', color: '#7c3aed', borderColor: 'rgba(139,92,246,0.35)' }}
+                          onClick={() => handleMarkCandidateInvited(guest.GuestID, promiseObj)}
+                        >
+                          📩 Davet
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-primary"
+                          style={{ padding: '0.24rem 0.55rem', fontSize: '0.75rem' }}
+                          onClick={() => addGuestsToTable(guest, selectedTargetTable)}
+                        >
+                          ➕ Sahneye Ekle
+                        </button>
+                      </div>
+                    </div>
+                  );
+                };
+
+                return (
+                  <>
+                    {/* Section 1: Date Promises */}
+                    <div style={{ background: 'var(--surface-muted)', borderRadius: '12px', padding: '0.75rem', border: '1px solid var(--border)' }}>
+                      <div style={{ fontSize: '0.88rem', fontWeight: 800, color: 'var(--primary-strong)', marginBottom: '0.5rem' }}>
+                        🎯 Bu Tarihe Söz Verenler ({gigInviteCandidates.datePromises.length})
+                      </div>
+                      {gigInviteCandidates.datePromises.length === 0 ? (
+                        <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Bu sahne tarihine denk gelen aktif bir söz yok.</div>
+                      ) : (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
+                          {gigInviteCandidates.datePromises.map(item => renderCandidateRow(item.guest, item.stats, item.promise))}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Section 2: Location / Venue Promises */}
+                    <div style={{ background: 'var(--surface-muted)', borderRadius: '12px', padding: '0.75rem', border: '1px solid var(--border)' }}>
+                      <div style={{ fontSize: '0.88rem', fontWeight: 800, color: '#6d28d9', marginBottom: '0.5rem' }}>
+                        📍 Bu Bölge / Mekân İçin &ldquo;Haber Ver&rdquo; Diyenler ({gigInviteCandidates.locationPromises.length})
+                      </div>
+                      {gigInviteCandidates.locationPromises.length === 0 ? (
+                        <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+                          {gigInviteCandidates.venue ? 'Bu mekân veya şehir için bekleyen aktif söz yok.' : 'Önce bir mekân seçtiğinizde bölge bazlı sözler burada listelenir.'}
+                        </div>
+                      ) : (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
+                          {gigInviteCandidates.locationPromises.map(item => renderCandidateRow(item.guest, item.stats, item.promise))}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Section 3: Long-absent fans & same-city fans */}
+                    <div style={{ background: 'var(--surface-muted)', borderRadius: '12px', padding: '0.75rem', border: '1px solid var(--border)' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '0.5rem' }}>
+                        <div style={{ fontSize: '0.88rem', fontWeight: 800, color: '#b45309' }}>
+                          🔥 Uzun Süredir (30+g) Gelmeyen Sevenler &amp; Bölge Sevenleri ({gigInviteCandidates.missedFans.length})
+                        </div>
+                        {gigInviteCandidates.venueCityName && (
+                          <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.76rem', fontWeight: 600, cursor: 'pointer', margin: 0 }}>
+                            <input
+                              type="checkbox"
+                              checked={inviteCandidatesShowCityFans}
+                              onChange={(e) => setInviteCandidatesShowCityFans(e.target.checked)}
+                              style={{ width: '14px', height: '14px', margin: 0 }}
+                            />
+                            {gigInviteCandidates.venueCityName} şehrindeki tüm sevenleri göster
+                          </label>
+                        )}
+                      </div>
+                      {gigInviteCandidates.missedFans.length === 0 ? (
+                        <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Listelenecek aday bulunamadı.</div>
+                      ) : (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
+                          {gigInviteCandidates.missedFans.slice(0, 40).map(item =>
+                            renderCandidateRow(
+                              item.guest,
+                              item.stats,
+                              null,
+                              item.inGigCity ? (
+                                <span style={{ padding: '1px 6px', borderRadius: '999px', fontSize: '0.68rem', fontWeight: 700, background: 'rgba(14,165,233,0.12)', color: '#0369a1' }}>
+                                  📍 {gigInviteCandidates.venueCityName}
+                                </span>
+                              ) : null
+                            )
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  </>
+                );
+              })()}
+            </div>
+
+            <div className="modal-actions" style={{ marginTop: '0.85rem', flexShrink: 0 }}>
+              <button type="button" className="btn btn-primary" onClick={() => setIsInviteCandidatesOpen(false)}>Kapat</button>
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
+
+      {/* Candidate Quick Contact Mini Modal */}
+      {inviteCandidateContact && inviteCandidateContact.guest && createPortal(
+        <div
+          className="modal-overlay"
+          style={{ zIndex: 2560, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+          onClick={() => setInviteCandidateContact(null)}
+        >
+          <div className="modal-content" style={{ maxWidth: '390px', width: '92%', margin: 'auto' }} onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header" style={{ marginBottom: '0.75rem', paddingBottom: '0.55rem' }}>
+              <h3 style={{ margin: 0, fontSize: '1rem' }}>💬 {inviteCandidateContact.guest.FullName}</h3>
+              <button type="button" className="close-btn" onClick={() => setInviteCandidateContact(null)}>&times;</button>
+            </div>
+            {inviteCandidateContact.promise && (
+              <div style={{ padding: '0.5rem 0.7rem', borderRadius: '8px', background: 'var(--surface-muted)', fontSize: '0.82rem', fontStyle: 'italic', marginBottom: '0.8rem', borderLeft: '3px solid var(--primary)' }}>
+                📅 &ldquo;{inviteCandidateContact.promise.Note}&rdquo;
+              </div>
+            )}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+              {inviteCandidateContact.guest.PhoneNumber ? (
+                <>
+                  <a
+                    href={`https://wa.me/${cleanPhoneForWhatsapp(inviteCandidateContact.guest.PhoneNumber)}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="btn"
+                    style={{ background: '#22c55e', color: '#fff', textAlign: 'center', textDecoration: 'none', fontWeight: 700 }}
+                  >
+                    💬 WhatsApp ({inviteCandidateContact.guest.PhoneNumber})
+                  </a>
+                  <a
+                    href={`tel:${inviteCandidateContact.guest.PhoneNumber}`}
+                    className="btn btn-outline"
+                    style={{ textAlign: 'center', textDecoration: 'none', fontWeight: 700 }}
+                  >
+                    📞 Telefon ile Ara
+                  </a>
+                </>
+              ) : (
+                <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', textAlign: 'center' }}>Kayıtlı telefon yok.</div>
+              )}
+              {inviteCandidateContact.guest.InstagramLink && (
+                <a
+                  href={inviteCandidateContact.guest.InstagramLink.startsWith('http') ? inviteCandidateContact.guest.InstagramLink : `https://instagram.com/${extractInstagramUsername(inviteCandidateContact.guest.InstagramLink) || inviteCandidateContact.guest.InstagramLink.replace(/^@/, '')}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="btn"
+                  style={{ background: 'linear-gradient(45deg, #f09433 0%, #dc2743 50%, #bc1888 100%)', color: '#fff', textAlign: 'center', textDecoration: 'none', fontWeight: 700 }}
+                >
+                  📸 Instagram Profili / DM
+                </a>
+              )}
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={async () => {
+                  await handleMarkCandidateInvited(inviteCandidateContact.guest.GuestID, inviteCandidateContact.promise || null);
+                  setInviteCandidateContact(null);
+                }}
+              >
+                📩 Davet Edildi Olarak İşaretle
+              </button>
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
     </section>
   );
 }
