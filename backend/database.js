@@ -2114,6 +2114,7 @@ export const initializeDB = () => {
             const selLocCity = db.prepare('SELECT LocationCityID FROM LocationCities WHERE Country = ? AND CityName = ?');
 
             db.pragma('foreign_keys = OFF');
+            db.pragma('legacy_alter_table = ON');
             try {
                 const migrateVenuesTx = db.transaction(() => {
                     if (venuesRefOldCities) {
@@ -2180,11 +2181,94 @@ export const initializeDB = () => {
                 });
                 migrateVenuesTx();
             } finally {
+                db.pragma('legacy_alter_table = OFF');
                 db.pragma('foreign_keys = ON');
             }
         }
     } catch (e) {
         console.error("Migration error while migrating Venues to LocationCities:", e);
+    }
+
+    // ----------------------------------------------------
+    // REPAIR STALE FOREIGN KEY REFERENCES TO Venues_legacy_mig (Gigs & Guest_Promises)
+    // ----------------------------------------------------
+    try {
+        const gigsSqlRow = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'Gigs'").get();
+        const promisesSqlRow = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'Guest_Promises'").get();
+        const needRepairGigs = Boolean(gigsSqlRow && gigsSqlRow.sql && gigsSqlRow.sql.includes('Venues_legacy_mig'));
+        const needRepairPromises = Boolean(promisesSqlRow && promisesSqlRow.sql && promisesSqlRow.sql.includes('Venues_legacy_mig'));
+
+        if (needRepairGigs || needRepairPromises) {
+            db.pragma('foreign_keys = OFF');
+            db.pragma('legacy_alter_table = ON');
+            try {
+                const repairTx = db.transaction(() => {
+                    if (needRepairGigs) {
+                        db.exec('ALTER TABLE Gigs RENAME TO Gigs_fk_repair;');
+                        db.exec(`
+                            CREATE TABLE Gigs (
+                                GigID INTEGER PRIMARY KEY AUTOINCREMENT,
+                                VenueID INTEGER NOT NULL,
+                                GigDate TEXT NOT NULL,
+                                Notes TEXT,
+                                Photos TEXT,
+                                Videos TEXT,
+                                ExcludeSongsFromAvg INTEGER DEFAULT 0,
+                                ExcludeGuestsFromAvg INTEGER DEFAULT 0,
+                                CreatedAt DATETIME DEFAULT CURRENT_TIMESTAMP,
+                                UpdatedAt DATETIME DEFAULT CURRENT_TIMESTAMP,
+                                FOREIGN KEY (VenueID) REFERENCES Venues(VenueID)
+                            );
+                        `);
+                        db.exec(`
+                            INSERT INTO Gigs (GigID, VenueID, GigDate, Notes, Photos, Videos, ExcludeSongsFromAvg, ExcludeGuestsFromAvg, CreatedAt, UpdatedAt)
+                            SELECT GigID, VenueID, GigDate, Notes, Photos, Videos,
+                                   COALESCE(ExcludeSongsFromAvg, 0), COALESCE(ExcludeGuestsFromAvg, 0),
+                                   CreatedAt, UpdatedAt
+                            FROM Gigs_fk_repair;
+                        `);
+                        db.exec('DROP TABLE Gigs_fk_repair;');
+                        console.log('[DB Repair] Gigs tablosu foreign key bağlantısı Venues olarak onarıldı.');
+                    }
+
+                    if (needRepairPromises) {
+                        db.exec('ALTER TABLE Guest_Promises RENAME TO Guest_Promises_fk_repair;');
+                        db.exec(`
+                            CREATE TABLE Guest_Promises (
+                                PromiseID INTEGER PRIMARY KEY AUTOINCREMENT,
+                                GuestID INTEGER NOT NULL,
+                                Note TEXT NOT NULL,
+                                TargetDate TEXT,
+                                TargetPeriodLabel TEXT,
+                                TargetCityName TEXT,
+                                TargetVenueID INTEGER,
+                                Status TEXT NOT NULL DEFAULT 'Bekliyor',
+                                PromisedAt DATETIME DEFAULT CURRENT_TIMESTAMP,
+                                InvitedAt DATETIME,
+                                CompletedGigID INTEGER,
+                                CreatedAt DATETIME DEFAULT CURRENT_TIMESTAMP,
+                                UpdatedAt DATETIME DEFAULT CURRENT_TIMESTAMP,
+                                FOREIGN KEY (GuestID) REFERENCES Guests(GuestID) ON DELETE CASCADE,
+                                FOREIGN KEY (TargetVenueID) REFERENCES Venues(VenueID) ON DELETE SET NULL
+                            );
+                        `);
+                        db.exec(`
+                            INSERT INTO Guest_Promises (PromiseID, GuestID, Note, TargetDate, TargetPeriodLabel, TargetCityName, TargetVenueID, Status, PromisedAt, InvitedAt, CompletedGigID, CreatedAt, UpdatedAt)
+                            SELECT PromiseID, GuestID, Note, TargetDate, TargetPeriodLabel, TargetCityName, TargetVenueID, Status, PromisedAt, InvitedAt, CompletedGigID, CreatedAt, UpdatedAt
+                            FROM Guest_Promises_fk_repair;
+                        `);
+                        db.exec('DROP TABLE Guest_Promises_fk_repair;');
+                        console.log('[DB Repair] Guest_Promises tablosu foreign key bağlantısı Venues olarak onarıldı.');
+                    }
+                });
+                repairTx();
+            } finally {
+                db.pragma('legacy_alter_table = OFF');
+                db.pragma('foreign_keys = ON');
+            }
+        }
+    } catch (e) {
+        console.error("Repair error while fixing Venues_legacy_mig foreign keys:", e);
     }
 
     console.log("Database tables initialized.");

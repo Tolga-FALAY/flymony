@@ -64,14 +64,32 @@ export function formatTrDate(dateStr) {
   return d.toLocaleDateString('tr-TR', { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
-export function daysDiffFromToday(dateStr) {
+export function parseLocalDate(dateStr) {
   if (!dateStr) return null;
-  const d = new Date(dateStr);
+  const s = String(dateStr).trim();
+  const isoMatch = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (isoMatch) {
+    return new Date(Number(isoMatch[1]), Number(isoMatch[2]) - 1, Number(isoMatch[3]));
+  }
+  const d = new Date(s);
   if (isNaN(d.getTime())) return null;
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate());
+}
+
+export function daysDiffFromToday(dateStr) {
+  const target = parseLocalDate(dateStr);
+  if (!target) return null;
   const today = new Date();
   today.setHours(0, 0, 0, 0);
-  const target = new Date(d.getFullYear(), d.getMonth(), d.getDate());
   return Math.round((target.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
+}
+
+export function formatDaysSinceLastGig(daysSinceLast, compact = false) {
+  if (daysSinceLast === null || daysSinceLast === undefined) return '';
+  if (daysSinceLast === 0) return 'Bugün';
+  if (daysSinceLast === -1) return 'Yarın';
+  if (daysSinceLast < -1) return 'Gelecek';
+  return compact ? `${daysSinceLast}g` : `${daysSinceLast} gün önce`;
 }
 
 export function getPromiseShortcutDates() {
@@ -104,13 +122,16 @@ export function computeGuestAttendanceStats(guestId, gigs) {
   const targetId = Number(guestId);
   const attended = (gigs || [])
     .filter(gig => (gig.Guests || []).some(g => Number(g.GuestID || g.guestId) === targetId))
-    .map(gig => ({
-      gigId: gig.GigID,
-      dateStr: gig.GigDate,
-      dateMs: new Date(gig.GigDate).getTime(),
-      venueName: gig.VenueName || '-',
-      cityName: gig.CityName || ''
-    }))
+    .map(gig => {
+      const parsed = parseLocalDate(gig.GigDate);
+      return {
+        gigId: gig.GigID,
+        dateStr: gig.GigDate,
+        dateMs: parsed ? parsed.getTime() : NaN,
+        venueName: gig.VenueName || '-',
+        cityName: gig.CityName || ''
+      };
+    })
     .filter(x => !isNaN(x.dateMs))
     .sort((a, b) => b.dateMs - a.dateMs);
 
@@ -130,7 +151,7 @@ export function computeGuestAttendanceStats(guestId, gigs) {
   today.setHours(0, 0, 0, 0);
   const lastDate = new Date(lastGig.dateMs);
   lastDate.setHours(0, 0, 0, 0);
-  const daysSinceLast = Math.max(0, Math.round((today.getTime() - lastDate.getTime()) / (1000 * 60 * 60 * 24)));
+  const daysSinceLast = Math.round((today.getTime() - lastDate.getTime()) / (1000 * 60 * 60 * 24));
 
   let avgIntervalDays = null;
   if (totalCount >= 2) {

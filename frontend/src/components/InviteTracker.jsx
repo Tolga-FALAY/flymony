@@ -14,6 +14,7 @@ import {
   formatIsoDateLocal,
   formatTrDate,
   daysDiffFromToday,
+  formatDaysSinceLastGig,
   computeGuestAttendanceStats,
   formatGuestLocationDisplay,
   cleanPhoneForWhatsapp,
@@ -779,7 +780,7 @@ export default function InviteTracker() {
             <span>📍 {[p.TargetCityName, venueName].filter(Boolean).join(' • ')}</span>
           )}
           {stats?.lastGig && (
-            <span>🎤 Son: {formatTrDate(stats.lastGig.dateStr)} ({stats.daysSinceLast}g)</span>
+            <span>🎤 Son: {formatTrDate(stats.lastGig.dateStr)} ({formatDaysSinceLastGig(stats.daysSinceLast, true)})</span>
           )}
           {guest?.LastInvitedAt && (
             <span>📩 Davet: {formatTrDate(guest.LastInvitedAt)}</span>
@@ -1113,7 +1114,8 @@ export default function InviteTracker() {
 
                     let daysColor = 'var(--text-muted)';
                     if (stats.daysSinceLast !== null) {
-                      if (stats.daysSinceLast >= 60) daysColor = '#dc2626';
+                      if (stats.daysSinceLast < 0) daysColor = '#0284c7';
+                      else if (stats.daysSinceLast >= 60) daysColor = '#dc2626';
                       else if (stats.daysSinceLast >= 30) daysColor = '#b45309';
                       else if (stats.daysSinceLast <= 14) daysColor = '#047857';
                     }
@@ -1150,8 +1152,11 @@ export default function InviteTracker() {
                         <td style={{ fontSize: '0.82rem' }}>
                           {stats.lastGig ? (
                             <div>
-                              <div style={{ fontWeight: 700, color: daysColor }}>
-                                {stats.daysSinceLast === 0 ? 'Bugün' : `${stats.daysSinceLast} gün önce`}
+                              <div
+                                style={{ fontWeight: 700, color: daysColor }}
+                                title={stats.daysSinceLast < -1 ? `${Math.abs(stats.daysSinceLast)} gün sonra` : undefined}
+                              >
+                                {formatDaysSinceLastGig(stats.daysSinceLast)}
                               </div>
                               <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
                                 {formatTrDate(stats.lastGig.dateStr)} • {stats.lastGig.venueName}
@@ -1424,7 +1429,7 @@ export default function InviteTracker() {
                             <td style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>{locStr || '-'}</td>
                             <td style={{ fontSize: '0.8rem' }}>
                               {stats && stats.lastGig ? (
-                                <span>{formatTrDate(stats.lastGig.dateStr)} <strong>({stats.daysSinceLast}g)</strong></span>
+                                <span>{formatTrDate(stats.lastGig.dateStr)} <strong>({formatDaysSinceLastGig(stats.daysSinceLast, true)})</strong></span>
                               ) : (
                                 <span style={{ color: 'var(--text-muted)' }}>Hiç gelmedi</span>
                               )}

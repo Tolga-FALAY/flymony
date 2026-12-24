@@ -18,6 +18,7 @@ import {
   computeGuestAttendanceStats,
   normalizeTrText,
   formatTrDate,
+  formatDaysSinceLastGig,
   cleanPhoneForWhatsapp,
   extractInstagramUsername,
   formatGuestLocationDisplay
@@ -5946,7 +5947,7 @@ export default function Gigs() {
                             </div>
                           )}
                           <div style={{ fontSize: '0.73rem', color: 'var(--text-muted)', marginTop: '2px' }}>
-                            {stats?.lastGig ? `Son sahne: ${formatTrDate(stats.lastGig.dateStr)} (${stats.daysSinceLast}g önce)` : 'Henüz sahne kaydı yok'}
+                            {stats?.lastGig ? `Son sahne: ${formatTrDate(stats.lastGig.dateStr)} (${formatDaysSinceLastGig(stats.daysSinceLast)})` : 'Henüz sahne kaydı yok'}
                             {locText ? ` • ${locText}` : ''}
                           </div>
                         </div>
