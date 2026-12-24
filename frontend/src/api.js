@@ -215,8 +215,8 @@ export const api = {
     return request(`/guests/${id}`, 'DELETE');
   },
 
-  markGuestInvited: async (id) => {
-    return request(`/guests/${id}/mark-invited`, 'POST');
+  markGuestInvited: async (id, clear = false) => {
+    return request(`/guests/${id}/mark-invited`, 'POST', clear ? { clear: true } : {});
   },
 
   // ========================

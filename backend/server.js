@@ -2382,10 +2382,14 @@ app.post('/api/locations/districts', (req, res) => {
     }
 });
 
-// Quick endpoint to mark a guest as invited right now
+// Quick endpoint to mark or clear a guest's invited status
 app.post('/api/guests/:id/mark-invited', (req, res) => {
     try {
         const guestId = Number(req.params.id);
+        if (req.body && req.body.clear) {
+            db.prepare('UPDATE Guests SET LastInvitedAt = NULL, UpdatedAt = CURRENT_TIMESTAMP WHERE GuestID = ?').run(guestId);
+            return res.json({ GuestID: guestId, LastInvitedAt: '' });
+        }
         const nowIso = new Date().toISOString();
         db.prepare('UPDATE Guests SET LastInvitedAt = ?, UpdatedAt = CURRENT_TIMESTAMP WHERE GuestID = ?').run(nowIso, guestId);
         res.json({ GuestID: guestId, LastInvitedAt: nowIso });

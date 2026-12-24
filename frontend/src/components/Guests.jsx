@@ -1328,8 +1328,6 @@ export default function Guests() {
           </div>
 
           <div className="filter-item filter-actions" style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: '0.45rem', flexWrap: 'nowrap', flex: '0 0 auto', minWidth: 'auto' }}>
-            <button className="btn btn-outline btn-sm" onClick={clearAllFilters}>Temizle</button>
-
             <label
               style={{
                 display: 'inline-flex',
@@ -1360,7 +1358,7 @@ export default function Guests() {
               />
             </label>
 
-            {/* Musician Filter Checkbox next to Temizle */}
+            {/* Musician Filter Checkbox */}
             <label
               style={{
                 display: 'inline-flex',
@@ -1391,6 +1389,8 @@ export default function Guests() {
                 style={{ cursor: 'pointer', margin: 0, width: '15px', height: '15px' }}
               />
             </label>
+
+            <button className="btn btn-outline btn-sm" onClick={clearAllFilters}>Temizle</button>
           </div>
         </div>
       </div>
@@ -1421,7 +1421,7 @@ export default function Guests() {
                     }}
                     title="Son sahneye geliş tarihine göre sırala (en yeni / en eski)"
                   >
-                    SON SAHNE
+                    SON GELİŞ
                     <span style={{ fontSize: '0.72rem' }}>
                       {renderSortArrow('LastGigDate')}
                     </span>

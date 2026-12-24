@@ -706,8 +706,29 @@ export default function Gigs() {
   };
 
   const handleMarkCandidateInvited = async (guestId, promiseObj = null) => {
+    const guest = guests.find(g => Number(g.GuestID) === Number(guestId));
+    const isAlreadyInvited = Boolean(guest?.LastInvitedAt) || Boolean(promiseObj && promiseObj.Status === 'Davet Edildi');
+
     try {
-      const res = await api.markGuestInvited(guestId);
+      if (isAlreadyInvited) {
+        const confirmed = window.confirm(
+          `${guest?.FullName || 'Bu misafir'} için davet işaretini kaldırmak ister misiniz?`
+        );
+        if (!confirmed) return false;
+
+        await api.markGuestInvited(guestId, true);
+        store.markGuestInvited(guestId, '');
+        if (promiseObj && promiseObj.Status === 'Davet Edildi') {
+          const updated = await api.updateGuestPromise(promiseObj.PromiseID, {
+            ...promiseObj,
+            Status: 'Bekliyor'
+          });
+          store.updateGuestPromise(promiseObj.PromiseID, updated);
+        }
+        return true;
+      }
+
+      const res = await api.markGuestInvited(guestId, false);
       store.markGuestInvited(guestId, res.LastInvitedAt);
       if (promiseObj && isPromiseActive(promiseObj) && promiseObj.Status !== 'Davet Edildi') {
         const updated = await api.updateGuestPromise(promiseObj.PromiseID, {
@@ -716,8 +737,10 @@ export default function Gigs() {
         });
         store.updateGuestPromise(promiseObj.PromiseID, updated);
       }
+      return true;
     } catch (err) {
-      alert('Davet işaretleme hatası: ' + err.message);
+      alert('Davet güncelleme hatası: ' + err.message);
+      return false;
     }
   };
 
@@ -2926,6 +2949,14 @@ export default function Gigs() {
                                 <span style={{ width: '24px', height: '24px', borderRadius: '50%', background: '#e2e8f0', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.7rem', flexShrink: 0 }}>👤</span>
                               )}
                               <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{g.FullName}</span>
+                              {Number(g.LoyaltyLevel || 0) > 0 && (() => {
+                                const lm = getLoyaltyMeta(g.LoyaltyLevel);
+                                return (
+                                  <span style={{ fontSize: '0.88rem', flexShrink: 0, lineHeight: 1 }} title={lm.label}>
+                                    {lm.icon}
+                                  </span>
+                                );
+                              })()}
                             </div>
                           ))
                         }
@@ -3110,6 +3141,17 @@ export default function Gigs() {
                                       >
                                         {gEntry.FullName}
                                       </span>
+                                      {targetGuest && Number(targetGuest.LoyaltyLevel || 0) > 0 && (() => {
+                                        const lm = getLoyaltyMeta(targetGuest.LoyaltyLevel);
+                                        return (
+                                          <span
+                                            style={{ fontSize: '0.88rem', flexShrink: 0, lineHeight: 1 }}
+                                            title={lm.label}
+                                          >
+                                            {lm.icon}
+                                          </span>
+                                        );
+                                      })()}
                                     </div>
                                   )}
 
@@ -5676,6 +5718,14 @@ export default function Gigs() {
                 <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                   {rg.FullName}
                 </span>
+                {Number(rg.LoyaltyLevel || 0) > 0 && (() => {
+                  const lm = getLoyaltyMeta(rg.LoyaltyLevel);
+                  return (
+                    <span style={{ fontSize: '0.85rem', flexShrink: 0, lineHeight: 1 }} title={lm.label}>
+                      {lm.icon}
+                    </span>
+                  );
+                })()}
               </div>
               {isInThisTable ? (
                 <span style={{ fontSize: '0.75rem', fontWeight: 700, flexShrink: 0 }}>✓</span>
@@ -5914,8 +5964,15 @@ export default function Gigs() {
                         <button
                           type="button"
                           className="btn btn-sm btn-outline"
-                          style={{ padding: '0.24rem 0.5rem', fontSize: '0.75rem', color: '#7c3aed', borderColor: 'rgba(139,92,246,0.35)' }}
+                          style={{
+                            padding: '0.24rem 0.5rem',
+                            fontSize: '0.75rem',
+                            color: '#7c3aed',
+                            background: guest.LastInvitedAt ? 'rgba(139,92,246,0.14)' : undefined,
+                            borderColor: guest.LastInvitedAt ? 'rgba(139,92,246,0.55)' : 'rgba(139,92,246,0.35)'
+                          }}
                           onClick={() => handleMarkCandidateInvited(guest.GuestID, promiseObj)}
+                          title={guest.LastInvitedAt ? 'Davetli — daveti kaldırmak için tıklayın' : 'Davet Edildi olarak işaretle'}
                         >
                           📩 Davet
                         </button>
@@ -6067,13 +6124,14 @@ export default function Gigs() {
               )}
               <button
                 type="button"
-                className="btn btn-primary"
+                className={inviteCandidateContact.guest.LastInvitedAt ? 'btn btn-outline' : 'btn btn-primary'}
+                style={inviteCandidateContact.guest.LastInvitedAt ? { color: '#7c3aed', borderColor: 'rgba(139,92,246,0.5)', fontWeight: 700 } : undefined}
                 onClick={async () => {
-                  await handleMarkCandidateInvited(inviteCandidateContact.guest.GuestID, inviteCandidateContact.promise || null);
-                  setInviteCandidateContact(null);
+                  const done = await handleMarkCandidateInvited(inviteCandidateContact.guest.GuestID, inviteCandidateContact.promise || null);
+                  if (done) setInviteCandidateContact(null);
                 }}
               >
-                📩 Davet Edildi Olarak İşaretle
+                {inviteCandidateContact.guest.LastInvitedAt ? '↩️ Daveti Kaldır' : '📩 Davet Edildi Olarak İşaretle'}
               </button>
             </div>
           </div>

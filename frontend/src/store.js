@@ -836,7 +836,10 @@ const store = {
     const id = Number(guestId);
     const idx = _guests.findIndex(g => Number(g.GuestID) === id);
     if (idx !== -1) {
-      _guests[idx] = { ..._guests[idx], LastInvitedAt: invitedAtIso || new Date().toISOString() };
+      const nextVal = (invitedAtIso === '' || invitedAtIso === null)
+        ? ''
+        : (invitedAtIso || new Date().toISOString());
+      _guests[idx] = { ..._guests[idx], LastInvitedAt: nextVal };
     }
     _notify();
   },

@@ -793,6 +793,15 @@ tbody tr:hover td {
   appearance: auto;
 }
 
+.date-input-empty,
+.date-input-empty::-webkit-datetime-edit,
+.date-input-empty::-webkit-datetime-edit-text,
+.date-input-empty::-webkit-datetime-edit-month-field,
+.date-input-empty::-webkit-datetime-edit-day-field,
+.date-input-empty::-webkit-datetime-edit-year-field {
+  color: #94a3b8 !important;
+}
+
 .filter-item input[type="date"] {
   height: 38px !important;
   min-height: 38px !important;

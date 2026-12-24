@@ -2,7 +2,8 @@ import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { api } from '../api';
 import store from '../store';
-import { PROMISE_STATUSES, getPromiseShortcutDates } from '../utils/guestMeta';
+import { PROMISE_STATUSES, getPromiseShortcutDates, getLoyaltyMeta, normalizeTrText } from '../utils/guestMeta';
+import { getUploadsUrl } from '../utils/chordUtils';
 
 export default function PromiseModal({ isOpen, onClose, editingPromise = null, lockedGuest = null }) {
   const [guests, setGuests] = useState([...(store.guests || [])]);
@@ -25,12 +26,20 @@ export default function PromiseModal({ isOpen, onClose, editingPromise = null, l
       setVenues([...(store.venues || [])]);
       setLocationCities([...(store.locationCities || [])]);
     };
+    if (store.isLoaded) {
+      sync();
+    } else {
+      store.load().then(sync);
+    }
     window.addEventListener('store-updated', sync);
     return () => window.removeEventListener('store-updated', sync);
   }, []);
 
   useEffect(() => {
     if (!isOpen) return;
+    setGuests([...(store.guests || [])]);
+    setVenues([...(store.venues || [])]);
+    setLocationCities([...(store.locationCities || [])]);
     if (editingPromise) {
       setSelectedGuestId(String(editingPromise.GuestID || ''));
       setNote(editingPromise.Note || '');
@@ -145,25 +154,56 @@ export default function PromiseModal({ isOpen, onClose, editingPromise = null, l
                     onChange={(e) => setGuestSearch(e.target.value)}
                     autoFocus
                   />
-                  {guestSearch.trim() && (
-                    <div className="listbox-container" style={{ maxHeight: '190px', marginTop: '4px' }}>
-                      {guests
-                        .filter(g => (g.FullName || '').toLocaleLowerCase('tr-TR').includes(guestSearch.trim().toLocaleLowerCase('tr-TR')))
-                        .slice(0, 15)
-                        .map(g => (
-                          <div
-                            key={g.GuestID}
-                            className="listbox-item"
-                            onClick={() => {
-                              setSelectedGuestId(String(g.GuestID));
-                              setGuestSearch('');
-                            }}
-                          >
-                            <span>{g.FullName}</span>
+                  {guestSearch.trim() && (() => {
+                    const q = normalizeTrText(guestSearch);
+                    const matchedGuests = guests
+                      .filter(g => normalizeTrText(g.FullName || `${g.FirstName || ''} ${g.LastName || ''}`).includes(q))
+                      .slice(0, 20);
+                    return (
+                      <div
+                        className="listbox-container"
+                        style={{
+                          maxHeight: '220px',
+                          overflowY: 'auto',
+                          marginTop: '4px',
+                          background: 'var(--surface, #fff)',
+                          border: '1px solid var(--border-strong, #cbd5e1)',
+                          borderRadius: '8px',
+                          padding: '0.25rem'
+                        }}
+                      >
+                        {matchedGuests.length === 0 ? (
+                          <div style={{ padding: '0.55rem 0.7rem', fontSize: '0.84rem', color: 'var(--text-muted)' }}>
+                            Eşleşen misafir bulunamadı.
                           </div>
-                        ))}
-                    </div>
-                  )}
+                        ) : (
+                          matchedGuests.map(g => {
+                            const lm = getLoyaltyMeta(g.LoyaltyLevel);
+                            const pic = g.ProfilePicture ? getUploadsUrl(g.ProfilePicture) : '';
+                            return (
+                              <div
+                                key={g.GuestID}
+                                className="listbox-item"
+                                style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.4rem 0.6rem', cursor: 'pointer', flexShrink: 0 }}
+                                onClick={() => {
+                                  setSelectedGuestId(String(g.GuestID));
+                                  setGuestSearch('');
+                                }}
+                              >
+                                {pic ? (
+                                  <img src={pic} alt={g.FullName} style={{ width: '24px', height: '24px', borderRadius: '50%', objectFit: 'cover', flexShrink: 0 }} />
+                                ) : (
+                                  <span style={{ width: '24px', height: '24px', borderRadius: '50%', background: '#e2e8f0', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.7rem', flexShrink: 0 }}>👤</span>
+                                )}
+                                <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{g.FullName}</span>
+                                {lm.value > 0 && <span title={lm.label}>{lm.icon}</span>}
+                              </div>
+                            );
+                          })
+                        )}
+                      </div>
+                    );
+                  })()}
                 </>
               )}
             </div>
@@ -220,10 +260,14 @@ export default function PromiseModal({ isOpen, onClose, editingPromise = null, l
             </div>
             <input
               type="date"
+              className={!targetDate ? 'date-input-empty' : ''}
               value={targetDate}
               onChange={(e) => {
                 setTargetDate(e.target.value);
                 setTargetPeriodLabel('');
+              }}
+              style={{
+                color: targetDate ? 'var(--text-main, #0f172a)' : '#94a3b8'
               }}
             />
           </div>

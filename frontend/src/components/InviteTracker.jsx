@@ -187,8 +187,34 @@ export default function InviteTracker() {
   };
 
   const handleMarkGuestInvited = async (guestId, promiseObj = null) => {
+    const guest = guestMap.get(Number(guestId));
+    const isAlreadyInvited = Boolean(guest?.LastInvitedAt) || Boolean(promiseObj && promiseObj.Status === 'Davet Edildi');
+
     try {
-      const res = await api.markGuestInvited(guestId);
+      if (isAlreadyInvited) {
+        const confirmed = window.confirm(
+          `${guest?.FullName || 'Bu misafir'} için davet işaretini kaldırmak ister misiniz?`
+        );
+        if (!confirmed) return false;
+
+        await api.markGuestInvited(guestId, true);
+        store.markGuestInvited(guestId, '');
+
+        const promisesToRevert = promiseObj
+          ? (promiseObj.Status === 'Davet Edildi' ? [promiseObj] : [])
+          : (activePromisesByGuest.get(Number(guestId)) || []).filter(p => p.Status === 'Davet Edildi');
+
+        for (const p of promisesToRevert) {
+          const updated = await api.updateGuestPromise(p.PromiseID, {
+            ...p,
+            Status: 'Bekliyor'
+          });
+          store.updateGuestPromise(p.PromiseID, updated);
+        }
+        return true;
+      }
+
+      const res = await api.markGuestInvited(guestId, false);
       store.markGuestInvited(guestId, res.LastInvitedAt);
       if (promiseObj && isPromiseActive(promiseObj) && promiseObj.Status !== 'Davet Edildi') {
         const updated = await api.updateGuestPromise(promiseObj.PromiseID, {
@@ -197,8 +223,10 @@ export default function InviteTracker() {
         });
         store.updateGuestPromise(promiseObj.PromiseID, updated);
       }
+      return true;
     } catch (err) {
-      alert('Davet işaretleme hatası: ' + err.message);
+      alert('Davet güncelleme hatası: ' + err.message);
+      return false;
     }
   };
 
@@ -592,14 +620,15 @@ export default function InviteTracker() {
     );
   };
 
-  const renderLastInvitedBadge = (lastInvitedAt) => {
+  const renderLastInvitedBadge = (lastInvitedAt, guest = null, promiseObj = null) => {
     if (!lastInvitedAt) return null;
     const diff = daysDiffFromToday(lastInvitedAt);
     const daysAgo = diff !== null ? Math.abs(diff) : null;
     const label = daysAgo === 0 ? 'Bugün davet edildi' : (daysAgo !== null ? `${daysAgo}g önce davet edildi` : formatTrDate(lastInvitedAt));
     return (
       <span
-        title={`Son davet tarihi: ${formatTrDate(lastInvitedAt)}`}
+        onClick={guest ? (e) => { e.stopPropagation(); handleMarkGuestInvited(guest.GuestID, promiseObj); } : undefined}
+        title={guest ? `Son davet tarihi: ${formatTrDate(lastInvitedAt)} • Daveti kaldırmak için tıklayın` : `Son davet tarihi: ${formatTrDate(lastInvitedAt)}`}
         style={{
           display: 'inline-flex',
           alignItems: 'center',
@@ -611,7 +640,8 @@ export default function InviteTracker() {
           background: 'rgba(139, 92, 246, 0.1)',
           color: '#6d28d9',
           border: '1px solid rgba(139, 92, 246, 0.28)',
-          whiteSpace: 'nowrap'
+          whiteSpace: 'nowrap',
+          cursor: guest ? 'pointer' : 'default'
         }}
       >
         📩 {label}
@@ -696,8 +726,20 @@ export default function InviteTracker() {
                 💬
               </button>
             )}
-            {active && p.Status !== 'Davet Edildi' && (
-              <button type="button" className="btn btn-sm btn-outline" style={{ padding: '2px 6px', fontSize: '0.72rem', color: '#7c3aed' }} onClick={() => handleQuickPromiseStatus(p, 'Davet Edildi')} title="Davet Edildi">
+            {active && (
+              <button
+                type="button"
+                className="btn btn-sm btn-outline"
+                style={{
+                  padding: '2px 6px',
+                  fontSize: '0.72rem',
+                  color: '#7c3aed',
+                  background: p.Status === 'Davet Edildi' ? 'rgba(139, 92, 246, 0.16)' : undefined,
+                  borderColor: p.Status === 'Davet Edildi' ? 'rgba(139, 92, 246, 0.5)' : undefined
+                }}
+                onClick={() => handleMarkGuestInvited(p.GuestID, p)}
+                title={p.Status === 'Davet Edildi' ? 'Davet edildi — daveti kaldırmak için tıklayın' : 'Davet Edildi olarak işaretle'}
+              >
                 📩
               </button>
             )}
@@ -1094,7 +1136,7 @@ export default function InviteTracker() {
                               </div>
                               {g.LastInvitedAt && (
                                 <div style={{ marginTop: '3px' }}>
-                                  {renderLastInvitedBadge(g.LastInvitedAt)}
+                                  {renderLastInvitedBadge(g.LastInvitedAt, g, activePromises[0] || null)}
                                 </div>
                               )}
                             </div>
@@ -1161,9 +1203,15 @@ export default function InviteTracker() {
                             <button
                               type="button"
                               className="btn btn-sm btn-outline"
-                              style={{ padding: '0.26rem 0.5rem', fontSize: '0.76rem', color: '#7c3aed', borderColor: 'rgba(139,92,246,0.35)' }}
+                              style={{
+                                padding: '0.26rem 0.5rem',
+                                fontSize: '0.76rem',
+                                color: '#7c3aed',
+                                background: g.LastInvitedAt ? 'rgba(139,92,246,0.14)' : undefined,
+                                borderColor: g.LastInvitedAt ? 'rgba(139,92,246,0.55)' : 'rgba(139,92,246,0.35)'
+                              }}
                               onClick={() => handleMarkGuestInvited(g.GuestID, activePromises[0] || null)}
-                              title="Davet Edildi olarak işaretle"
+                              title={g.LastInvitedAt ? 'Davetli — daveti kaldırmak için tıklayın' : 'Davet Edildi olarak işaretle'}
                             >
                               📩 Davet
                             </button>
@@ -1382,7 +1430,7 @@ export default function InviteTracker() {
                               )}
                             </td>
                             <td style={{ fontSize: '0.78rem' }}>
-                              {g.LastInvitedAt && <div>{renderLastInvitedBadge(g.LastInvitedAt)}</div>}
+                              {g.LastInvitedAt && <div>{renderLastInvitedBadge(g.LastInvitedAt, g, actProms[0] || null)}</div>}
                               {actProms.length > 0 && (
                                 <div style={{ color: '#0369a1', marginTop: '2px' }}>📅 {actProms[0].Note}</div>
                               )}
@@ -1393,7 +1441,19 @@ export default function InviteTracker() {
                                 <button type="button" className="btn btn-sm btn-outline" style={{ padding: '0.24rem 0.48rem', fontSize: '0.75rem' }} onClick={() => setContactModal({ guest: g, promise: actProms[0] || null })}>
                                   💬 İletişim
                                 </button>
-                                <button type="button" className="btn btn-sm btn-outline" style={{ padding: '0.24rem 0.48rem', fontSize: '0.75rem', color: '#7c3aed' }} onClick={() => handleMarkGuestInvited(g.GuestID, actProms[0] || null)}>
+                                <button
+                                  type="button"
+                                  className="btn btn-sm btn-outline"
+                                  style={{
+                                    padding: '0.24rem 0.48rem',
+                                    fontSize: '0.75rem',
+                                    color: '#7c3aed',
+                                    background: g.LastInvitedAt ? 'rgba(139,92,246,0.14)' : undefined,
+                                    borderColor: g.LastInvitedAt ? 'rgba(139,92,246,0.55)' : undefined
+                                  }}
+                                  onClick={() => handleMarkGuestInvited(g.GuestID, actProms[0] || null)}
+                                  title={g.LastInvitedAt ? 'Davetli — daveti kaldırmak için tıklayın' : 'Davet Edildi olarak işaretle'}
+                                >
                                   📩 Davet
                                 </button>
                                 <button type="button" className="btn btn-sm btn-outline" style={{ padding: '0.24rem 0.48rem', fontSize: '0.75rem' }} onClick={() => openNewPromiseModal(g)}>
@@ -1492,13 +1552,14 @@ export default function InviteTracker() {
 
               <button
                 type="button"
-                className="btn btn-primary"
+                className={contactModal.guest.LastInvitedAt ? 'btn btn-outline' : 'btn btn-primary'}
+                style={contactModal.guest.LastInvitedAt ? { color: '#7c3aed', borderColor: 'rgba(139,92,246,0.5)', fontWeight: 700 } : undefined}
                 onClick={async () => {
-                  await handleMarkGuestInvited(contactModal.guest.GuestID, contactModal.promise || null);
-                  setContactModal(null);
+                  const done = await handleMarkGuestInvited(contactModal.guest.GuestID, contactModal.promise || null);
+                  if (done) setContactModal(null);
                 }}
               >
-                📩 Davet Edildi Olarak İşaretle
+                {contactModal.guest.LastInvitedAt ? '↩️ Daveti Kaldır' : '📩 Davet Edildi Olarak İşaretle'}
               </button>
             </div>
           </div>
