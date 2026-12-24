@@ -4,8 +4,8 @@
 
 export const LOYALTY_LEVELS = [
   { value: 0, label: 'Belirtilmemiş', shortLabel: '', icon: '', color: '#64748b', bg: '#f1f5f9', border: '#cbd5e1' },
-  { value: 1, label: 'Beğenen', shortLabel: 'Beğenen', icon: '⭐', color: '#b45309', bg: 'rgba(245, 158, 11, 0.14)', border: 'rgba(245, 158, 11, 0.4)' },
-  { value: 2, label: 'Çok Seven', shortLabel: 'Çok Seven', icon: '💛', color: '#ca8a04', bg: 'rgba(234, 179, 8, 0.18)', border: 'rgba(234, 179, 8, 0.5)' },
+  { value: 1, label: 'Beğenen', shortLabel: 'Beğenen', icon: '⭐', color: '#ca8a04', bg: 'rgba(234, 179, 8, 0.16)', border: 'rgba(234, 179, 8, 0.45)' },
+  { value: 2, label: 'Çok Seven', shortLabel: 'Çok Seven', icon: '💙', color: '#2563eb', bg: 'rgba(37, 99, 235, 0.13)', border: 'rgba(37, 99, 235, 0.42)' },
   { value: 3, label: 'Süper Fan', shortLabel: 'Süper Fan', icon: '🔥', color: '#dc2626', bg: 'rgba(239, 68, 68, 0.14)', border: 'rgba(239, 68, 68, 0.45)' }
 ];
 

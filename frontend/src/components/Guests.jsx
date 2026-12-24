@@ -1281,9 +1281,9 @@ export default function Guests() {
               onChange={(e) => setFilterLoyalty(e.target.value)}
             >
               <option value="">Tümü</option>
-              <option value="any">⭐+💛+🔥 Sevenler</option>
+              <option value="any">⭐+💙+🔥 Sevenler</option>
               <option value="3">🔥 Süper Fan</option>
-              <option value="2">💛 Çok Seven</option>
+              <option value="2">💙 Çok Seven</option>
               <option value="1">⭐ Beğenen</option>
             </select>
           </div>
@@ -1566,29 +1566,68 @@ export default function Guests() {
               <button type="button" className="close-btn" onClick={handleRequestCloseModal}>&times;</button>
             </div>
             <form onSubmit={handleSubmit}>
-              <div style={{ display: 'flex', gap: '1.5rem', flexWrap: 'wrap', marginBottom: '0' }}>
-                {/* Profile Picture Upload (Left/Top Column) */}
-                <div className="form-group profile-picture-upload-section" style={{ flex: '1 1 200px', alignItems: 'center', textAlign: 'center' }}>
-                  <label style={{ width: '100%' }}>Profil Resmi</label>
-                  <div className="profile-preview-container">
-                    {formData.ProfilePicture ? (
-                      <div className="profile-img-preview-wrapper">
-                        <img
-                          src={formData.ProfilePicture}
-                          alt="Profil Önizleme"
-                          style={{ cursor: 'pointer' }}
-                          onClick={() => setFullscreenImage(formData.ProfilePicture)}
-                        />
-                        <button type="button" className="profile-img-delete-badge" onClick={removeProfilePicture} title="Resmi Sil">&times;</button>
+              <div style={{ display: 'flex', gap: '1.25rem', flexWrap: 'wrap', marginBottom: '0', alignItems: 'flex-start' }}>
+                {/* Profile Picture + Loyalty Selector (Left/Top Column) */}
+                <div className="form-group profile-picture-upload-section" style={{ flex: '0 1 295px', marginBottom: '0.5rem' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.9rem', width: '100%' }}>
+                    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', flexShrink: 0 }}>
+                      <label style={{ width: '100%', textAlign: 'center', marginBottom: '0.25rem' }}>Profil Resmi</label>
+                      <div className="profile-preview-container" style={{ margin: '0.2rem 0' }}>
+                        {formData.ProfilePicture ? (
+                          <div className="profile-img-preview-wrapper">
+                            <img
+                              src={formData.ProfilePicture}
+                              alt="Profil Önizleme"
+                              style={{ cursor: 'pointer' }}
+                              onClick={() => setFullscreenImage(formData.ProfilePicture)}
+                            />
+                            <button type="button" className="profile-img-delete-badge" onClick={removeProfilePicture} title="Resmi Sil">&times;</button>
+                          </div>
+                        ) : (
+                          <div className="profile-preview-placeholder">
+                            <span>RESİM YOK</span>
+                          </div>
+                        )}
                       </div>
-                    ) : (
-                      <div className="profile-preview-placeholder">
-                        <span>RESİM YOK</span>
-                      </div>
-                    )}
+                    </div>
+
+                    {/* Beğeni / Bağlılık Derecesi (Profil fotoğrafının sağında, 4'ü alt alta) */}
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.32rem', flex: 1, minWidth: '132px' }}>
+                      <label style={{ fontSize: '0.78rem', marginBottom: '0.1rem', textAlign: 'left' }}>Sahne Beğenisi</label>
+                      {LOYALTY_LEVELS.map(lvl => {
+                        const isActive = Number(formData.LoyaltyLevel || 0) === lvl.value;
+                        return (
+                          <button
+                            key={lvl.value}
+                            type="button"
+                            onClick={() => setFormData(prev => ({ ...prev, LoyaltyLevel: lvl.value }))}
+                            style={{
+                              width: '100%',
+                              padding: '0.3rem 0.55rem',
+                              borderRadius: '8px',
+                              fontSize: '0.78rem',
+                              fontWeight: 700,
+                              cursor: 'pointer',
+                              textAlign: 'left',
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: '0.35rem',
+                              border: `1.5px solid ${isActive ? lvl.border : 'var(--border-strong)'}`,
+                              background: isActive ? lvl.bg : 'var(--surface)',
+                              color: isActive ? lvl.color : 'var(--text-muted)',
+                              boxShadow: isActive ? '0 2px 5px rgba(0,0,0,0.06)' : 'none',
+                              transition: 'all 0.15s ease'
+                            }}
+                          >
+                            <span>{lvl.icon || '○'}</span>
+                            <span>{lvl.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
 
-                  <div className="upload-btn-group" style={{ marginTop: '0.75rem', display: 'flex', gap: '0.5rem', width: '100%', justifyContent: 'center' }}>
+                  <div className="upload-btn-group" style={{ marginTop: '0.65rem', display: 'flex', gap: '0.4rem', width: '100%', justifyContent: 'center', flexWrap: 'wrap' }}>
                     <button type="button" className="btn btn-sm btn-outline" onClick={() => profileCameraInputRef.current?.click()}>
                       📷 Anlık Çek
                     </button>
@@ -1618,7 +1657,7 @@ export default function Guests() {
                 </div>
 
                 {/* Identity Info (Right/Bottom Column) */}
-                <div style={{ flex: '1 1 350px' }}>
+                <div style={{ flex: '1 1 230px' }}>
                   <div className="form-group">
                     <label>Ad</label>
                     <input type="text" name="FirstName" value={formData.FirstName} onChange={handleChange} required />
@@ -1686,10 +1725,22 @@ export default function Guests() {
                       <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap' }}>
                         <div style={{ flex: '1 1 180px', display: 'flex', gap: '0.35rem', alignItems: 'center' }}>
                           <select
-                            value={formData.CyprusCityID}
-                            onChange={(e) => setFormData(prev => ({ ...prev, CyprusCityID: e.target.value, CyprusDistrictID: '' }))}
+                            value={formData.CyprusCityID || (formData.City && formData.City.trim() ? '__LEGACY__' : '')}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              if (val === '__LEGACY__') return;
+                              setFormData(prev => ({
+                                ...prev,
+                                CyprusCityID: val,
+                                CyprusDistrictID: '',
+                                ...(val === '' ? { City: '' } : {})
+                              }));
+                            }}
                             style={{ flex: 1, minWidth: 0, margin: 0, padding: '0.55rem 0.7rem', fontSize: '0.9rem', cursor: 'pointer', backgroundColor: 'var(--surface)' }}
                           >
+                            {!formData.CyprusCityID && formData.City && formData.City.trim() && (
+                              <option value="__LEGACY__">Eski: {formData.City.replace(/\n/g, ' / ')}</option>
+                            )}
                             <option value="">Şehir Seçin...</option>
                             {cyCities.map(c => (
                               <option key={c.LocationCityID} value={c.LocationCityID}>{c.CityName}</option>
@@ -1730,8 +1781,16 @@ export default function Guests() {
                         </div>
                       </div>
                       {!formData.CyprusCityID && formData.City && formData.City.trim() && (
-                        <div style={{ fontSize: '0.75rem', color: '#b45309', marginTop: '0.3rem' }}>
-                          ℹ️ Eski serbest kayıt: <strong>{formData.City.replace(/\n/g, ' / ')}</strong> (yukarıdan seçerek güncelleyebilirsiniz)
+                        <div style={{ fontSize: '0.75rem', color: '#b45309', marginTop: '0.3rem', display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
+                          <span>ℹ️ Eski serbest kayıt: <strong>{formData.City.replace(/\n/g, ' / ')}</strong></span>
+                          <button
+                            type="button"
+                            onClick={() => setFormData(prev => ({ ...prev, City: '', CyprusCityID: '', CyprusDistrictID: '' }))}
+                            style={{ background: 'none', border: '1px solid rgba(180,83,9,0.4)', borderRadius: '6px', padding: '1px 6px', fontSize: '0.72rem', fontWeight: 700, color: '#b45309', cursor: 'pointer' }}
+                            title="Eski şehir kaydını temizle"
+                          >
+                            ✕ Sil
+                          </button>
                         </div>
                       )}
                     </div>
@@ -1742,10 +1801,22 @@ export default function Guests() {
                       <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap' }}>
                         <div style={{ flex: '1 1 180px', display: 'flex', gap: '0.35rem', alignItems: 'center' }}>
                           <select
-                            value={formData.TurkeyCityID}
-                            onChange={(e) => setFormData(prev => ({ ...prev, TurkeyCityID: e.target.value, TurkeyDistrictID: '' }))}
+                            value={formData.TurkeyCityID || (formData.CityTR && formData.CityTR.trim() ? '__LEGACY__' : '')}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              if (val === '__LEGACY__') return;
+                              setFormData(prev => ({
+                                ...prev,
+                                TurkeyCityID: val,
+                                TurkeyDistrictID: '',
+                                ...(val === '' ? { CityTR: '' } : {})
+                              }));
+                            }}
                             style={{ flex: 1, minWidth: 0, margin: 0, padding: '0.55rem 0.7rem', fontSize: '0.9rem', cursor: 'pointer', backgroundColor: 'var(--surface)' }}
                           >
+                            {!formData.TurkeyCityID && formData.CityTR && formData.CityTR.trim() && (
+                              <option value="__LEGACY__">Eski: {formData.CityTR.replace(/\n/g, ' / ')}</option>
+                            )}
                             <option value="">İl Seçin...</option>
                             {trCities.map(c => (
                               <option key={c.LocationCityID} value={c.LocationCityID}>{c.CityName}</option>
@@ -1786,8 +1857,16 @@ export default function Guests() {
                         </div>
                       </div>
                       {!formData.TurkeyCityID && formData.CityTR && formData.CityTR.trim() && (
-                        <div style={{ fontSize: '0.75rem', color: '#b45309', marginTop: '0.3rem' }}>
-                          ℹ️ Eski serbest kayıt: <strong>{formData.CityTR.replace(/\n/g, ' / ')}</strong> (yukarıdan seçerek güncelleyebilirsiniz)
+                        <div style={{ fontSize: '0.75rem', color: '#b45309', marginTop: '0.3rem', display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
+                          <span>ℹ️ Eski serbest kayıt: <strong>{formData.CityTR.replace(/\n/g, ' / ')}</strong></span>
+                          <button
+                            type="button"
+                            onClick={() => setFormData(prev => ({ ...prev, CityTR: '', TurkeyCityID: '', TurkeyDistrictID: '' }))}
+                            style={{ background: 'none', border: '1px solid rgba(180,83,9,0.4)', borderRadius: '6px', padding: '1px 6px', fontSize: '0.72rem', fontWeight: 700, color: '#b45309', cursor: 'pointer' }}
+                            title="Eski şehir kaydını temizle"
+                          >
+                            ✕ Sil
+                          </button>
                         </div>
                       )}
                     </div>
@@ -1882,38 +1961,6 @@ export default function Guests() {
                       <option key={y} value={y}>{y}</option>
                     ))}
                   </select>
-                </div>
-              </div>
-
-              {/* Beğeni / Bağlılık Derecesi */}
-              <div className="form-group">
-                <label>Sahne Beğenisi / Bağlılık</label>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.45rem' }}>
-                  {LOYALTY_LEVELS.map(lvl => {
-                    const isActive = Number(formData.LoyaltyLevel || 0) === lvl.value;
-                    return (
-                      <button
-                        key={lvl.value}
-                        type="button"
-                        onClick={() => setFormData(prev => ({ ...prev, LoyaltyLevel: lvl.value }))}
-                        style={{
-                          flex: '1 1 auto',
-                          padding: '0.45rem 0.7rem',
-                          borderRadius: '10px',
-                          fontSize: '0.84rem',
-                          fontWeight: 700,
-                          cursor: 'pointer',
-                          border: `1.5px solid ${isActive ? lvl.border : 'var(--border-strong)'}`,
-                          background: isActive ? lvl.bg : 'var(--surface)',
-                          color: isActive ? lvl.color : 'var(--text-muted)',
-                          boxShadow: isActive ? '0 2px 6px rgba(0,0,0,0.06)' : 'none',
-                          transition: 'all 0.15s ease'
-                        }}
-                      >
-                        {lvl.icon ? `${lvl.icon} ` : ''}{lvl.label}
-                      </button>
-                    );
-                  })}
                 </div>
               </div>
 

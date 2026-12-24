@@ -953,13 +953,13 @@ export default function InviteTracker() {
               <div style={{ fontSize: '0.75rem', color: '#dc2626', fontWeight: 700 }}>🔥 Süper Fan</div>
               <div style={{ fontSize: '1.35rem', fontWeight: 800, color: '#dc2626' }}>{superFanCount}</div>
             </div>
-            <div style={{ padding: '0.7rem 0.9rem', borderRadius: '12px', background: 'rgba(234,179,8,0.1)', border: '1px solid rgba(234,179,8,0.3)' }}>
-              <div style={{ fontSize: '0.75rem', color: '#a16207', fontWeight: 700 }}>💛 Çok Seven</div>
-              <div style={{ fontSize: '1.35rem', fontWeight: 800, color: '#a16207' }}>{veryLikeCount}</div>
+            <div style={{ padding: '0.7rem 0.9rem', borderRadius: '12px', background: 'rgba(37,99,235,0.09)', border: '1px solid rgba(37,99,235,0.28)' }}>
+              <div style={{ fontSize: '0.75rem', color: '#2563eb', fontWeight: 700 }}>💙 Çok Seven</div>
+              <div style={{ fontSize: '1.35rem', fontWeight: 800, color: '#2563eb' }}>{veryLikeCount}</div>
             </div>
-            <div style={{ padding: '0.7rem 0.9rem', borderRadius: '12px', background: 'rgba(245,158,11,0.08)', border: '1px solid rgba(245,158,11,0.28)' }}>
-              <div style={{ fontSize: '0.75rem', color: '#b45309', fontWeight: 700 }}>⭐ Beğenen</div>
-              <div style={{ fontSize: '1.35rem', fontWeight: 800, color: '#b45309' }}>{likeCount}</div>
+            <div style={{ padding: '0.7rem 0.9rem', borderRadius: '12px', background: 'rgba(234,179,8,0.1)', border: '1px solid rgba(234,179,8,0.32)' }}>
+              <div style={{ fontSize: '0.75rem', color: '#ca8a04', fontWeight: 700 }}>⭐ Beğenen</div>
+              <div style={{ fontSize: '1.35rem', fontWeight: 800, color: '#ca8a04' }}>{likeCount}</div>
             </div>
             <div style={{ padding: '0.7rem 0.9rem', borderRadius: '12px', background: 'var(--surface)', border: '1px solid var(--border)' }}>
               <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontWeight: 700 }}>⏳ 30+ Gündür Gelmeyen</div>
@@ -983,7 +983,7 @@ export default function InviteTracker() {
             >
               <option value="any_fan">Tüm Sevenler ({fansAll.length})</option>
               <option value="3">🔥 Süper Fan ({superFanCount})</option>
-              <option value="2">💛 Çok Seven ({veryLikeCount})</option>
+              <option value="2">💙 Çok Seven ({veryLikeCount})</option>
               <option value="1">⭐ Beğenen ({likeCount})</option>
               <option value="all">Tüm Misafirler ({guests.length})</option>
             </select>
@@ -1040,12 +1040,12 @@ export default function InviteTracker() {
 
           {filteredFans.length === 0 ? (
             <div style={{ padding: '2.5rem 1.5rem', textAlign: 'center', background: 'var(--surface)', border: '1px dashed var(--border-strong)', borderRadius: '14px', color: 'var(--text-muted)' }}>
-              <div style={{ fontSize: '2rem', marginBottom: '0.5rem' }}>💛</div>
+              <div style={{ fontSize: '2rem', marginBottom: '0.5rem' }}>💙</div>
               <div style={{ fontWeight: 700, color: 'var(--text-main)', marginBottom: '0.35rem' }}>
                 Bu kriterlere uygun misafir bulunamadı.
               </div>
               <div style={{ fontSize: '0.86rem' }}>
-                Misafir kartlarından beğeni seviyesini (⭐ Beğenen / 💛 Çok Seven / 🔥 Süper Fan) işaretledikçe burası otomatik dolacaktır.
+                Misafir kartlarından beğeni seviyesini (⭐ Beğenen / 💙 Çok Seven / 🔥 Süper Fan) işaretledikçe burası otomatik dolacaktır.
               </div>
             </div>
           ) : (
@@ -1325,7 +1325,7 @@ export default function InviteTracker() {
                   onChange={(e) => setRegionFansOnly(e.target.checked)}
                   style={{ width: '15px', height: '15px', margin: 0 }}
                 />
-                Sadece Sevenler (⭐/💛/🔥)
+                Sadece Sevenler (⭐/💙/🔥)
               </label>
             </div>
 
