@@ -762,7 +762,7 @@ tbody tr:hover td {
   letter-spacing: 0.05em;
 }
 
-.filter-item input,
+.filter-item input:not([type="checkbox"]),
 .filter-item select {
   height: 38px !important;
   min-height: 38px !important;
@@ -780,6 +780,17 @@ tbody tr:hover td {
   -webkit-appearance: none;
   -moz-appearance: none;
   appearance: none;
+}
+
+.filter-item input[type="checkbox"] {
+  width: 16px !important;
+  height: 16px !important;
+  min-height: 16px !important;
+  max-height: 16px !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  -webkit-appearance: auto;
+  appearance: auto;
 }
 
 .filter-item input[type="date"] {
@@ -822,12 +833,16 @@ tbody tr:hover td {
   box-shadow: var(--ring);
 }
 
-.filter-actions {
+.filter-actions,
+.filter-item.filter-actions {
   flex: 0 0 auto;
+  min-width: auto;
+  flex-direction: row;
+  flex-wrap: nowrap;
   align-self: flex-end;
   display: flex;
-  align-items: flex-end;
-  gap: 0.5rem;
+  align-items: center;
+  gap: 0.45rem;
 }
 
 .filter-actions .btn {

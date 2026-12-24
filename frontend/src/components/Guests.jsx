@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { api } from '../api';
 import store from '../store';
@@ -1017,12 +1017,35 @@ export default function Guests() {
     years.push(y);
   }
 
+  const guestGigMetaMap = useMemo(() => {
+    const map = new Map();
+    const allGigs = store.gigs || [];
+    for (const gig of allGigs) {
+      const dateStr = gig.GigDate || gig.gigDate || '';
+      const dateMs = dateStr ? new Date(dateStr).getTime() : NaN;
+      const seenInGig = new Set();
+      for (const gg of (gig.Guests || [])) {
+        const gid = Number(gg.GuestID || gg.guestId);
+        if (!gid || seenInGig.has(gid)) continue;
+        seenInGig.add(gid);
+        const cur = map.get(gid) || { count: 0, lastGigMs: null, lastGigDate: '' };
+        cur.count += 1;
+        if (!isNaN(dateMs) && (cur.lastGigMs === null || dateMs > cur.lastGigMs)) {
+          cur.lastGigMs = dateMs;
+          cur.lastGigDate = dateStr;
+        }
+        map.set(gid, cur);
+      }
+    }
+    return map;
+  }, [guests, store.gigs]);
+
   const getGuestGigCount = (guestId) => {
-    const targetId = Number(guestId);
-    if (!store.gigs || store.gigs.length === 0) return 0;
-    return store.gigs.filter(gig =>
-      (gig.Guests || []).some(g => Number(g.GuestID || g.guestId) === targetId)
-    ).length;
+    return guestGigMetaMap.get(Number(guestId))?.count || 0;
+  };
+
+  const getGuestLastGigMeta = (guestId) => {
+    return guestGigMetaMap.get(Number(guestId)) || { count: 0, lastGigMs: null, lastGigDate: '' };
   };
 
   const getGuestAttendedGigs = (guestId) => {
@@ -1038,7 +1061,7 @@ export default function Guests() {
     let direction = 'asc';
     if (sortConfig.key === key && sortConfig.direction === 'asc') {
       direction = 'desc';
-    } else if (sortConfig.key !== key && (key === 'CreatedAt' || key === 'GigCount')) {
+    } else if (sortConfig.key !== key && (key === 'CreatedAt' || key === 'GigCount' || key === 'LastGigDate')) {
       direction = 'desc';
     }
     setSortConfig({ key, direction });
@@ -1050,6 +1073,21 @@ export default function Guests() {
       const aVal = (a.FullName || '').toLocaleLowerCase('tr-TR');
       const bVal = (b.FullName || '').toLocaleLowerCase('tr-TR');
       res = aVal.localeCompare(bVal, 'tr');
+    } else if (sortConfig.key === 'LastGigDate') {
+      const lastA = getGuestLastGigMeta(a.GuestID).lastGigMs;
+      const lastB = getGuestLastGigMeta(b.GuestID).lastGigMs;
+      const hasA = lastA !== null;
+      const hasB = lastB !== null;
+      // Hiç sahneye gelmeyenler her iki sıralamada da en altta kalsın
+      if (hasA && !hasB) return -1;
+      if (!hasA && hasB) return 1;
+      if (!hasA && !hasB) {
+        return (a.FullName || '').toLocaleLowerCase('tr-TR').localeCompare((b.FullName || '').toLocaleLowerCase('tr-TR'), 'tr');
+      }
+      if (lastA !== lastB) {
+        return sortConfig.direction === 'desc' ? (lastB - lastA) : (lastA - lastB);
+      }
+      return (a.FullName || '').toLocaleLowerCase('tr-TR').localeCompare((b.FullName || '').toLocaleLowerCase('tr-TR'), 'tr');
     } else if (sortConfig.key === 'GigCount') {
       const countA = getGuestGigCount(a.GuestID);
       const countB = getGuestGigCount(b.GuestID);
@@ -1285,10 +1323,11 @@ export default function Guests() {
               <option value="3">🔥 Süper Fan</option>
               <option value="2">💙 Çok Seven</option>
               <option value="1">⭐ Beğenen</option>
+              <option value="0">Belirtilmemiş</option>
             </select>
           </div>
 
-          <div className="filter-item filter-actions" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+          <div className="filter-item filter-actions" style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: '0.45rem', flexWrap: 'nowrap', flex: '0 0 auto', minWidth: 'auto' }}>
             <button className="btn btn-outline btn-sm" onClick={clearAllFilters}>Temizle</button>
 
             <label
@@ -1300,12 +1339,15 @@ export default function Guests() {
                 userSelect: 'none',
                 background: filterHasPromise ? 'rgba(14, 165, 233, 0.15)' : 'var(--bg-card, #f8fafc)',
                 color: filterHasPromise ? 'var(--primary)' : 'inherit',
-                padding: '0.38rem 0.6rem',
+                height: '38px',
+                padding: '0 0.55rem',
+                boxSizing: 'border-box',
                 borderRadius: '8px',
                 border: filterHasPromise ? '1px solid var(--primary)' : '1px solid #cbd5e1',
                 fontWeight: '600',
                 fontSize: '0.85rem',
-                whiteSpace: 'nowrap'
+                whiteSpace: 'nowrap',
+                margin: 0
               }}
               title="Sadece aktif geliş sözü olanları filtrele"
             >
@@ -1328,12 +1370,15 @@ export default function Guests() {
                 userSelect: 'none',
                 background: filterIsMusician ? 'rgba(14, 165, 233, 0.15)' : 'var(--bg-card, #f8fafc)',
                 color: filterIsMusician ? 'var(--primary)' : 'inherit',
-                padding: '0.38rem 0.6rem',
+                height: '38px',
+                padding: '0 0.55rem',
+                boxSizing: 'border-box',
                 borderRadius: '8px',
                 border: filterIsMusician ? '1px solid var(--primary)' : '1px solid #cbd5e1',
                 fontWeight: '600',
                 fontSize: '0.85rem',
-                whiteSpace: 'nowrap'
+                whiteSpace: 'nowrap',
+                margin: 0
               }}
               title="Sadece Müzisyenleri Filtrele"
             >
@@ -1354,11 +1399,34 @@ export default function Guests() {
         <table className="data-table guests-table">
           <thead>
             <tr>
-              <th onClick={() => handleSort('FullName')} className="th-guest" style={{ cursor: 'pointer', userSelect: 'none' }}>
-                MISAFIR
-                <span style={{ fontSize: '0.8rem', color: sortConfig.key === 'FullName' ? 'inherit' : 'var(--text-muted)' }}>
-                  {renderSortArrow('FullName')}
-                </span>
+              <th className="th-guest" style={{ userSelect: 'none' }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.4rem' }}>
+                  <span onClick={() => handleSort('FullName')} style={{ cursor: 'pointer' }}>
+                    MISAFIR
+                    <span style={{ fontSize: '0.8rem', color: sortConfig.key === 'FullName' ? 'inherit' : 'var(--text-muted)' }}>
+                      {renderSortArrow('FullName')}
+                    </span>
+                  </span>
+                  <span
+                    onClick={() => handleSort('LastGigDate')}
+                    style={{
+                      cursor: 'pointer',
+                      fontSize: '0.7rem',
+                      fontWeight: 700,
+                      color: sortConfig.key === 'LastGigDate' ? 'var(--primary-strong)' : 'var(--text-muted)',
+                      padding: '1px 5px',
+                      borderRadius: '6px',
+                      background: sortConfig.key === 'LastGigDate' ? 'var(--primary-soft)' : 'transparent',
+                      whiteSpace: 'nowrap'
+                    }}
+                    title="Son sahneye geliş tarihine göre sırala (en yeni / en eski)"
+                  >
+                    SON SAHNE
+                    <span style={{ fontSize: '0.72rem' }}>
+                      {renderSortArrow('LastGigDate')}
+                    </span>
+                  </span>
+                </div>
               </th>
               <th onClick={() => handleSort('GigCount')} className="th-gigcount" style={{ cursor: 'pointer', userSelect: 'none', textAlign: 'center', paddingLeft: '2px', paddingRight: '2px' }} title="Sahne Katılım Sayısına Göre Sırala">
                 🎸
@@ -1495,6 +1563,29 @@ export default function Guests() {
                         </span>
                       )}
                     </span>
+                    {sortConfig.key === 'LastGigDate' && (() => {
+                      const lastMeta = getGuestLastGigMeta(guest.GuestID);
+                      if (!lastMeta.lastGigDate) return null;
+                      return (
+                        <span
+                          style={{
+                            marginLeft: 'auto',
+                            fontSize: '0.7rem',
+                            fontWeight: 600,
+                            color: 'var(--text-muted)',
+                            background: 'var(--surface-muted)',
+                            border: '1px solid var(--border)',
+                            borderRadius: '6px',
+                            padding: '1px 5px',
+                            whiteSpace: 'nowrap',
+                            flexShrink: 0
+                          }}
+                          title={`Son sahne tarihi: ${formatTrDate(lastMeta.lastGigDate)}`}
+                        >
+                          {formatTrDate(lastMeta.lastGigDate)}
+                        </span>
+                      );
+                    })()}
                   </div>
                 </td>
                 <td data-label="Sahne Sayısı" style={{ textAlign: 'center', paddingLeft: '2px', paddingRight: '2px' }}>
@@ -1566,99 +1657,10 @@ export default function Guests() {
               <button type="button" className="close-btn" onClick={handleRequestCloseModal}>&times;</button>
             </div>
             <form onSubmit={handleSubmit}>
-              <div style={{ display: 'flex', gap: '1.25rem', flexWrap: 'wrap', marginBottom: '0', alignItems: 'flex-start' }}>
-                {/* Profile Picture + Loyalty Selector (Left/Top Column) */}
-                <div className="form-group profile-picture-upload-section" style={{ flex: '0 1 295px', marginBottom: '0.5rem' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.9rem', width: '100%' }}>
-                    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', flexShrink: 0 }}>
-                      <label style={{ width: '100%', textAlign: 'center', marginBottom: '0.25rem' }}>Profil Resmi</label>
-                      <div className="profile-preview-container" style={{ margin: '0.2rem 0' }}>
-                        {formData.ProfilePicture ? (
-                          <div className="profile-img-preview-wrapper">
-                            <img
-                              src={formData.ProfilePicture}
-                              alt="Profil Önizleme"
-                              style={{ cursor: 'pointer' }}
-                              onClick={() => setFullscreenImage(formData.ProfilePicture)}
-                            />
-                            <button type="button" className="profile-img-delete-badge" onClick={removeProfilePicture} title="Resmi Sil">&times;</button>
-                          </div>
-                        ) : (
-                          <div className="profile-preview-placeholder">
-                            <span>RESİM YOK</span>
-                          </div>
-                        )}
-                      </div>
-                    </div>
-
-                    {/* Beğeni / Bağlılık Derecesi (Profil fotoğrafının sağında, 4'ü alt alta) */}
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.32rem', flex: 1, minWidth: '132px' }}>
-                      <label style={{ fontSize: '0.78rem', marginBottom: '0.1rem', textAlign: 'left' }}>Sahne Beğenisi</label>
-                      {LOYALTY_LEVELS.map(lvl => {
-                        const isActive = Number(formData.LoyaltyLevel || 0) === lvl.value;
-                        return (
-                          <button
-                            key={lvl.value}
-                            type="button"
-                            onClick={() => setFormData(prev => ({ ...prev, LoyaltyLevel: lvl.value }))}
-                            style={{
-                              width: '100%',
-                              padding: '0.3rem 0.55rem',
-                              borderRadius: '8px',
-                              fontSize: '0.78rem',
-                              fontWeight: 700,
-                              cursor: 'pointer',
-                              textAlign: 'left',
-                              display: 'flex',
-                              alignItems: 'center',
-                              gap: '0.35rem',
-                              border: `1.5px solid ${isActive ? lvl.border : 'var(--border-strong)'}`,
-                              background: isActive ? lvl.bg : 'var(--surface)',
-                              color: isActive ? lvl.color : 'var(--text-muted)',
-                              boxShadow: isActive ? '0 2px 5px rgba(0,0,0,0.06)' : 'none',
-                              transition: 'all 0.15s ease'
-                            }}
-                          >
-                            <span>{lvl.icon || '○'}</span>
-                            <span>{lvl.label}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  <div className="upload-btn-group" style={{ marginTop: '0.65rem', display: 'flex', gap: '0.4rem', width: '100%', justifyContent: 'center', flexWrap: 'wrap' }}>
-                    <button type="button" className="btn btn-sm btn-outline" onClick={() => profileCameraInputRef.current?.click()}>
-                      📷 Anlık Çek
-                    </button>
-                    <button type="button" className="btn btn-sm btn-outline" onClick={() => profileBrowseInputRef.current?.click()}>
-                      📂 Galeriden Seç
-                    </button>
-                    <button type="button" className="btn btn-sm btn-outline" onClick={pasteProfilePicture}>
-                      📋 Yapıştır
-                    </button>
-                  </div>
-
-                  <input
-                    type="file"
-                    ref={profileCameraInputRef}
-                    accept="image/*"
-                    capture="environment"
-                    style={{ display: 'none' }}
-                    onChange={handleProfilePictureUpload}
-                  />
-                  <input
-                    type="file"
-                    ref={profileBrowseInputRef}
-                    accept="image/*"
-                    style={{ display: 'none' }}
-                    onChange={handleProfilePictureUpload}
-                  />
-                </div>
-
-                {/* Identity Info (Right/Bottom Column) */}
-                <div style={{ flex: '1 1 230px' }}>
-                  <div className="form-group">
+              <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap', marginBottom: '0', alignItems: 'center' }}>
+                {/* 1. İsim / Soyad (Sol) */}
+                <div style={{ flex: '1 1 210px', minWidth: '180px' }}>
+                  <div className="form-group" style={{ marginBottom: '0.75rem' }}>
                     <label>Ad</label>
                     <input type="text" name="FirstName" value={formData.FirstName} onChange={handleChange} required />
                   </div>
@@ -1667,9 +1669,96 @@ export default function Guests() {
                     <input type="text" name="LastName" value={formData.LastName} onChange={handleChange} required />
                   </div>
                 </div>
+
+                {/* 2. Profil Fotoğrafı (Orta) */}
+                <div style={{ flex: '0 0 auto', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+                  <label style={{ width: '100%', textAlign: 'center', marginBottom: '0.25rem', fontSize: '0.82rem', fontWeight: 600 }}>Profil Resmi</label>
+                  <div className="profile-preview-container" style={{ margin: '0.15rem 0' }}>
+                    {formData.ProfilePicture ? (
+                      <div className="profile-img-preview-wrapper">
+                        <img
+                          src={formData.ProfilePicture}
+                          alt="Profil Önizleme"
+                          style={{ cursor: 'pointer' }}
+                          onClick={() => setFullscreenImage(formData.ProfilePicture)}
+                        />
+                        <button type="button" className="profile-img-delete-badge" onClick={removeProfilePicture} title="Resmi Sil">&times;</button>
+                      </div>
+                    ) : (
+                      <div className="profile-preview-placeholder">
+                        <span>RESİM YOK</span>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* 3. Beğeni / Bağlılık Derecesi (Sağ, 4'ü alt alta) */}
+                <div style={{ flex: '0 0 142px', display: 'flex', flexDirection: 'column', gap: '0.32rem' }}>
+                  <label style={{ fontSize: '0.78rem', fontWeight: 600, marginBottom: '0.1rem', textAlign: 'left' }}>Sahne Beğenisi</label>
+                  {LOYALTY_LEVELS.map(lvl => {
+                    const isActive = Number(formData.LoyaltyLevel || 0) === lvl.value;
+                    return (
+                      <button
+                        key={lvl.value}
+                        type="button"
+                        onClick={() => setFormData(prev => ({ ...prev, LoyaltyLevel: lvl.value }))}
+                        style={{
+                          width: '100%',
+                          padding: '0.3rem 0.55rem',
+                          borderRadius: '8px',
+                          fontSize: '0.78rem',
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                          textAlign: 'left',
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '0.35rem',
+                          border: `1.5px solid ${isActive ? lvl.border : 'var(--border-strong)'}`,
+                          background: isActive ? lvl.bg : 'var(--surface)',
+                          color: isActive ? lvl.color : 'var(--text-muted)',
+                          boxShadow: isActive ? '0 2px 5px rgba(0,0,0,0.06)' : 'none',
+                          transition: 'all 0.15s ease',
+                          whiteSpace: 'nowrap'
+                        }}
+                      >
+                        <span>{lvl.icon || '○'}</span>
+                        <span>{lvl.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
 
-              <div className="form-group" style={{ marginTop: '1.25rem' }}>
+              {/* Profil Fotoğrafı Butonları: Ekranı ortalayacak şekilde tek satırda */}
+              <div className="upload-btn-group" style={{ marginTop: '0.75rem', display: 'flex', gap: '0.5rem', width: '100%', justifyContent: 'center', alignItems: 'center', flexWrap: 'nowrap' }}>
+                <button type="button" className="btn btn-sm btn-outline" style={{ whiteSpace: 'nowrap' }} onClick={() => profileCameraInputRef.current?.click()}>
+                  📷 Anlık Çek
+                </button>
+                <button type="button" className="btn btn-sm btn-outline" style={{ whiteSpace: 'nowrap' }} onClick={() => profileBrowseInputRef.current?.click()}>
+                  📂 Galeriden Seç
+                </button>
+                <button type="button" className="btn btn-sm btn-outline" style={{ whiteSpace: 'nowrap' }} onClick={pasteProfilePicture}>
+                  📋 Yapıştır
+                </button>
+              </div>
+
+              <input
+                type="file"
+                ref={profileCameraInputRef}
+                accept="image/*"
+                capture="environment"
+                style={{ display: 'none' }}
+                onChange={handleProfilePictureUpload}
+              />
+              <input
+                type="file"
+                ref={profileBrowseInputRef}
+                accept="image/*"
+                style={{ display: 'none' }}
+                onChange={handleProfilePictureUpload}
+              />
+
+              <div className="form-group" style={{ marginTop: '1rem' }}>
                 <label>Instagram Linki</label>
                 <div style={{ display: 'flex', gap: '0.5rem' }}>
                   <input
