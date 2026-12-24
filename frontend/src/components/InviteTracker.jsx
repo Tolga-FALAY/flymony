@@ -28,7 +28,7 @@ export default function InviteTracker() {
   const [locationCities, setLocationCities] = useState([...(store.locationCities || [])]);
   const [locationDistricts, setLocationDistricts] = useState([...(store.locationDistricts || [])]);
 
-  const [activeSubTab, setActiveSubTab] = useState('promises'); // 'promises' | 'fans' | 'regions'
+  const [activeSubTab, setActiveSubTab] = useState('promises'); // 'general' | 'promises' | 'regions' | 'fans'
 
   // Promise Modal State
   const [promiseModalOpen, setPromiseModalOpen] = useState(false);
@@ -39,12 +39,15 @@ export default function InviteTracker() {
   const [contactModal, setContactModal] = useState(null); // { guest, promise? }
   const [zoomedProfilePic, setZoomedProfilePic] = useState(null);
 
-  // Sub-tab 1 (Promises) Filters
+  // Sub-tab 1 (General) Filters
+  const [generalSearch, setGeneralSearch] = useState('');
+  const [generalStatusFilter, setGeneralStatusFilter] = useState('active'); // 'active' | 'all' | 'Bekliyor' | 'Davet Edildi' | 'Geldi' | 'İptal'
+
+  // Sub-tab 2 (Dated Promises - Zamanı Gelenler) Filters
   const [promiseSearch, setPromiseSearch] = useState('');
   const [promiseStatusFilter, setPromiseStatusFilter] = useState('active'); // 'active' | 'all' | 'Bekliyor' | 'Davet Edildi' | 'Geldi' | 'İptal'
-  const [promiseTimingFilter, setPromiseTimingFilter] = useState('all'); // 'all' | 'due' | 'upcoming14' | 'location'
 
-  // Sub-tab 2 (Fans) Filters
+  // Sub-tab 4 (Fans) Filters
   const [fanSearch, setFanSearch] = useState('');
   const [fanLoyaltyFilter, setFanLoyaltyFilter] = useState('any_fan'); // 'any_fan' | '3' | '2' | '1' | 'all'
   const [fanDaysFilter, setFanDaysFilter] = useState('all'); // 'all' | '15' | '30' | '60' | '90' | 'never' | 'overdue_rhythm'
@@ -53,6 +56,7 @@ export default function InviteTracker() {
   const [fanSortBy, setFanSortBy] = useState('days_desc'); // 'days_desc' | 'loyalty_desc' | 'count_desc' | 'name_asc'
 
   // Sub-tab 3 (Regions) Filters
+  const [regionPromiseSearch, setRegionPromiseSearch] = useState('');
   const [regionPromiseStatusFilter, setRegionPromiseStatusFilter] = useState('active'); // 'active' | 'all' | 'Bekliyor' | 'Davet Edildi' | 'Geldi' | 'İptal'
   const [regionCountry, setRegionCountry] = useState('CY');
   const [regionCityId, setRegionCityId] = useState('');
@@ -124,33 +128,37 @@ export default function InviteTracker() {
   const cyCities = useMemo(() => locationCities.filter(c => c.Country === 'CY'), [locationCities]);
   const trCities = useMemo(() => locationCities.filter(c => c.Country === 'TR'), [locationCities]);
 
-  const isLocationOnlyPromise = (p) => {
-    if (!p) return false;
-    const hasDate = Boolean(p.TargetDate && String(p.TargetDate).trim());
-    const hasLocation = Boolean((p.TargetCityName && p.TargetCityName.trim()) || p.TargetVenueID);
-    return !hasDate && hasLocation;
-  };
+  const hasPromiseDate = (p) => Boolean(p && p.TargetDate && String(p.TargetDate).trim());
+  const hasPromiseLocation = (p) => Boolean(p && ((p.TargetCityName && p.TargetCityName.trim()) || p.TargetVenueID));
 
   // Tab Badges / Counts
-  const activePromisesAll = useMemo(() => guestPromises.filter(isPromiseActive), [guestPromises]);
-  const timeBasedPromisesAll = useMemo(
-    () => guestPromises.filter(p => !isLocationOnlyPromise(p)),
+  const generalPromisesAll = useMemo(
+    () => guestPromises.filter(p => !hasPromiseDate(p) && !hasPromiseLocation(p)),
     [guestPromises]
   );
-  const activeTimePromises = useMemo(
-    () => timeBasedPromisesAll.filter(isPromiseActive),
-    [timeBasedPromisesAll]
+  const activeGeneralPromises = useMemo(
+    () => generalPromisesAll.filter(isPromiseActive),
+    [generalPromisesAll]
+  );
+
+  const datedPromisesAll = useMemo(
+    () => guestPromises.filter(p => hasPromiseDate(p)),
+    [guestPromises]
+  );
+  const activeDatedPromises = useMemo(
+    () => datedPromisesAll.filter(isPromiseActive),
+    [datedPromisesAll]
   );
   const overdueOrTodayCount = useMemo(() => {
-    return activeTimePromises.filter(p => {
+    return activeDatedPromises.filter(p => {
       const diff = daysDiffFromToday(p.TargetDate);
       return diff !== null && diff <= 0;
     }).length;
-  }, [activeTimePromises]);
+  }, [activeDatedPromises]);
 
   const fansAll = useMemo(() => guests.filter(g => Number(g.LoyaltyLevel || 0) >= 1), [guests]);
   const allLocationPromises = useMemo(
-    () => guestPromises.filter(p => (p.TargetCityName && p.TargetCityName.trim()) || p.TargetVenueID),
+    () => guestPromises.filter(p => hasPromiseLocation(p)),
     [guestPromises]
   );
   const locationTriggeredPromises = useMemo(
@@ -246,17 +254,33 @@ export default function InviteTracker() {
     }
   };
 
-  // --- SUB-TAB 1: Filtered & Sorted Promises (excludes location-only promises) ---
-  const filteredPromises = useMemo(() => {
+  // --- SUB-TAB 1: Genel (Ne tarih ne bölge/mekân girilmiş sözler) ---
+  const filteredGeneralPromises = useMemo(() => {
+    const q = normalizeTrText(generalSearch);
+    const list = generalPromisesAll.filter(p => {
+      if (generalStatusFilter === 'active' && !isPromiseActive(p)) return false;
+      if (generalStatusFilter !== 'active' && generalStatusFilter !== 'all' && p.Status !== generalStatusFilter) return false;
+      if (q) {
+        const guest = guestMap.get(Number(p.GuestID));
+        const haystack = normalizeTrText([guest?.FullName, p.GuestFullName, p.Note].filter(Boolean).join(' '));
+        if (!haystack.includes(q)) return false;
+      }
+      return true;
+    });
+    return list.sort((a, b) => {
+      const aActive = isPromiseActive(a) ? 0 : 1;
+      const bActive = isPromiseActive(b) ? 0 : 1;
+      if (aActive !== bActive) return aActive - bActive;
+      return new Date(b.CreatedAt || 0) - new Date(a.CreatedAt || 0);
+    });
+  }, [generalPromisesAll, generalStatusFilter, generalSearch, guestMap]);
+
+  // --- SUB-TAB 2: Zamanı Gelenler (Tarih girilmiş sözler -> 4 zaman grubu) ---
+  const filteredDatedPromises = useMemo(() => {
     const q = normalizeTrText(promiseSearch);
-    const list = timeBasedPromisesAll.filter(p => {
+    const list = datedPromisesAll.filter(p => {
       if (promiseStatusFilter === 'active' && !isPromiseActive(p)) return false;
       if (promiseStatusFilter !== 'active' && promiseStatusFilter !== 'all' && p.Status !== promiseStatusFilter) return false;
-
-      const diff = daysDiffFromToday(p.TargetDate);
-      if (promiseTimingFilter === 'due' && (diff === null || diff > 0)) return false;
-      if (promiseTimingFilter === 'upcoming14' && (diff === null || diff < 0 || diff > 14)) return false;
-      if (promiseTimingFilter === 'undated' && Boolean(p.TargetDate && String(p.TargetDate).trim())) return false;
 
       if (q) {
         const guest = guestMap.get(Number(p.GuestID));
@@ -278,16 +302,31 @@ export default function InviteTracker() {
       const aActive = isPromiseActive(a) ? 0 : 1;
       const bActive = isPromiseActive(b) ? 0 : 1;
       if (aActive !== bActive) return aActive - bActive;
-
-      const aHasDate = Boolean(a.TargetDate);
-      const bHasDate = Boolean(b.TargetDate);
-      if (aHasDate && bHasDate) {
-        return a.TargetDate.localeCompare(b.TargetDate);
-      }
-      if (aHasDate !== bHasDate) return aHasDate ? -1 : 1;
-      return new Date(b.CreatedAt || 0) - new Date(a.CreatedAt || 0);
+      return (a.TargetDate || '').localeCompare(b.TargetDate || '');
     });
-  }, [timeBasedPromisesAll, promiseStatusFilter, promiseTimingFilter, promiseSearch, guestMap, venueMap]);
+  }, [datedPromisesAll, promiseStatusFilter, promiseSearch, guestMap, venueMap]);
+
+  const groupedDatedPromises = useMemo(() => {
+    const buckets = [
+      { key: 'this_week', title: '🔥 Bu Hafta', items: [] },
+      { key: 'next_week', title: '📅 Gelecek Hafta', items: [] },
+      { key: 'one_month', title: '🗓️ Bir Ay', items: [] },
+      { key: 'later', title: '⏳ Sonrası', items: [] }
+    ];
+    filteredDatedPromises.forEach(p => {
+      const diff = daysDiffFromToday(p.TargetDate);
+      if (diff === null || diff <= 8) {
+        buckets[0].items.push(p);
+      } else if (diff <= 15) {
+        buckets[1].items.push(p);
+      } else if (diff <= 32) {
+        buckets[2].items.push(p);
+      } else {
+        buckets[3].items.push(p);
+      }
+    });
+    return buckets.filter(b => b.items.length > 0);
+  }, [filteredDatedPromises]);
 
   // --- SUB-TAB 2: Filtered & Sorted Fans ---
   const filteredFans = useMemo(() => {
@@ -376,12 +415,26 @@ export default function InviteTracker() {
 
   // --- SUB-TAB 3: Region Promises Grouped + Region Resident Lookup ---
   const filteredLocationPromises = useMemo(() => {
+    const q = normalizeTrText(regionPromiseSearch);
     return allLocationPromises.filter(p => {
-      if (regionPromiseStatusFilter === 'active') return isPromiseActive(p);
-      if (regionPromiseStatusFilter === 'all') return true;
-      return p.Status === regionPromiseStatusFilter;
+      if (regionPromiseStatusFilter === 'active' && !isPromiseActive(p)) return false;
+      if (regionPromiseStatusFilter !== 'active' && regionPromiseStatusFilter !== 'all' && p.Status !== regionPromiseStatusFilter) return false;
+      if (q) {
+        const guest = guestMap.get(Number(p.GuestID));
+        const venue = p.TargetVenueID ? venueMap.get(Number(p.TargetVenueID)) : null;
+        const haystack = normalizeTrText([
+          guest?.FullName,
+          p.GuestFullName,
+          p.Note,
+          p.TargetCityName,
+          p.TargetVenueName,
+          venue?.VenueName
+        ].filter(Boolean).join(' '));
+        if (!haystack.includes(q)) return false;
+      }
+      return true;
     });
-  }, [allLocationPromises, regionPromiseStatusFilter]);
+  }, [allLocationPromises, regionPromiseStatusFilter, regionPromiseSearch, guestMap, venueMap]);
 
   const groupedLocationPromises = useMemo(() => {
     const groups = new Map();
@@ -574,6 +627,129 @@ export default function InviteTracker() {
     return !s || s.daysSinceLast === null || s.daysSinceLast >= 30;
   }).length;
 
+  // Compact box card renderer shared across Genel, Zamanı Gelenler, Bölge/Mekân
+  const renderCompactPromiseCard = (p, { showTimingBadge = false, showSnooze = false, showLocationMeta = false } = {}) => {
+    const guest = guestMap.get(Number(p.GuestID));
+    const stats = attendanceMap.get(Number(p.GuestID));
+    const stMeta = getPromiseStatusMeta(p.Status);
+    const active = isPromiseActive(p);
+    const diff = daysDiffFromToday(p.TargetDate);
+    const venueName = p.TargetVenueName || (p.TargetVenueID ? venueMap.get(Number(p.TargetVenueID))?.VenueName : '');
+
+    let timingBadge = null;
+    if (showTimingBadge && active && diff !== null) {
+      if (diff < 0) {
+        timingBadge = { text: `⚠️ ${Math.abs(diff)}g geçti`, bg: 'rgba(239,68,68,0.14)', color: '#dc2626', border: 'rgba(239,68,68,0.4)' };
+      } else if (diff === 0) {
+        timingBadge = { text: '🔥 Bugün', bg: 'rgba(239,68,68,0.16)', color: '#dc2626', border: 'rgba(239,68,68,0.45)' };
+      } else if (diff <= 8) {
+        timingBadge = { text: `🔥 ${diff}g kaldı`, bg: 'rgba(245,158,11,0.16)', color: '#b45309', border: 'rgba(245,158,11,0.45)' };
+      } else {
+        timingBadge = { text: `📅 ${diff}g kaldı`, bg: 'rgba(14,165,233,0.12)', color: '#0369a1', border: 'rgba(14,165,233,0.35)' };
+      }
+    }
+
+    const isUrgent = showTimingBadge && active && diff !== null && diff <= 0;
+
+    return (
+      <div
+        key={p.PromiseID}
+        style={{
+          background: 'var(--surface)',
+          borderRadius: '10px',
+          padding: '0.6rem 0.7rem',
+          border: `1px solid ${isUrgent ? 'rgba(239,68,68,0.45)' : 'var(--border)'}`,
+          borderLeft: isUrgent ? '3px solid #ef4444' : undefined,
+          opacity: active ? 1 : 0.75,
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '0.32rem'
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.4rem', flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', minWidth: 0, flexWrap: 'wrap' }}>
+            {renderAvatar(guest, 28)}
+            <button
+              type="button"
+              onClick={() => guest && openGuestCard(guest)}
+              style={{ background: 'none', border: 'none', padding: 0, fontWeight: 700, fontSize: '0.86rem', color: 'var(--primary-strong)', cursor: guest ? 'pointer' : 'default', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}
+              title="Misafir kartını aç"
+            >
+              {guest?.FullName || p.GuestFullName || `Misafir #${p.GuestID}`}
+            </button>
+            {guest && renderLoyaltyPill(guest.LoyaltyLevel)}
+            {timingBadge && (
+              <span style={{ padding: '1px 6px', borderRadius: '999px', fontSize: '0.68rem', fontWeight: 700, background: timingBadge.bg, color: timingBadge.color, border: `1px solid ${timingBadge.border}`, whiteSpace: 'nowrap' }}>
+                {timingBadge.text}
+              </span>
+            )}
+            {p.Status !== 'Bekliyor' && (
+              <span style={{ padding: '1px 6px', borderRadius: '999px', fontSize: '0.68rem', fontWeight: 700, background: stMeta.bg, color: stMeta.color, border: `1px solid ${stMeta.border}`, whiteSpace: 'nowrap' }}>
+                {stMeta.icon} {p.Status}
+              </span>
+            )}
+          </div>
+
+          <div style={{ display: 'flex', gap: '0.22rem', flexWrap: 'wrap' }}>
+            {guest && (
+              <button type="button" className="btn btn-sm btn-outline" style={{ padding: '2px 6px', fontSize: '0.72rem' }} onClick={() => setContactModal({ guest, promise: p })} title="İletişim">
+                💬
+              </button>
+            )}
+            {active && p.Status !== 'Davet Edildi' && (
+              <button type="button" className="btn btn-sm btn-outline" style={{ padding: '2px 6px', fontSize: '0.72rem', color: '#7c3aed' }} onClick={() => handleQuickPromiseStatus(p, 'Davet Edildi')} title="Davet Edildi">
+                📩
+              </button>
+            )}
+            {active && showSnooze && (
+              <>
+                <button type="button" className="btn btn-sm btn-outline" style={{ padding: '2px 5px', fontSize: '0.68rem', fontWeight: 700 }} onClick={() => handleSnoozePromise(p, 7)} title="Hatırlatmayı +1 Hafta ertele">
+                  +1H
+                </button>
+                <button type="button" className="btn btn-sm btn-outline" style={{ padding: '2px 5px', fontSize: '0.68rem', fontWeight: 700 }} onClick={() => handleSnoozePromise(p, 30)} title="Hatırlatmayı +1 Ay ertele">
+                  +1A
+                </button>
+              </>
+            )}
+            {active && (
+              <button type="button" className="btn btn-sm btn-outline" style={{ padding: '2px 6px', fontSize: '0.72rem', color: '#047857' }} onClick={() => handleQuickPromiseStatus(p, 'Geldi')} title="Geldi">
+                ✅
+              </button>
+            )}
+            <button type="button" className="btn btn-sm btn-outline" style={{ padding: '2px 6px', fontSize: '0.72rem' }} onClick={() => openEditPromiseModal(p)} title="Düzenle">
+              ✏️
+            </button>
+            <button type="button" className="btn btn-sm btn-outline" style={{ padding: '2px 6px', fontSize: '0.72rem', color: 'var(--danger)' }} onClick={() => handleDeletePromise(p)} title="Sil">
+              🗑️
+            </button>
+          </div>
+        </div>
+
+        <div style={{ fontSize: '0.82rem', color: 'var(--text-main)', fontStyle: 'italic' }}>
+          &ldquo;{p.Note}&rdquo;
+        </div>
+
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.55rem', fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+          {p.TargetDate && (
+            <span>🗓️ <strong style={{ color: 'var(--text-main)' }}>{formatTrDate(p.TargetDate)}</strong></span>
+          )}
+          {showLocationMeta && (p.TargetCityName || venueName) && (
+            <span>📍 {[p.TargetCityName, venueName].filter(Boolean).join(' • ')}</span>
+          )}
+          {stats?.lastGig && (
+            <span>🎤 Son: {formatTrDate(stats.lastGig.dateStr)} ({stats.daysSinceLast}g)</span>
+          )}
+          {guest?.LastInvitedAt && (
+            <span>📩 Davet: {formatTrDate(guest.LastInvitedAt)}</span>
+          )}
+          {!p.TargetDate && p.CreatedAt && (
+            <span>📝 {formatTrDate(p.CreatedAt)}</span>
+          )}
+        </div>
+      </div>
+    );
+  };
+
   return (
     <section className="section">
       {/* Header */}
@@ -594,15 +770,24 @@ export default function InviteTracker() {
         </button>
       </div>
 
-      {/* Sub-tab Navigation */}
+      {/* Sub-tab Navigation (4 tabs: Genel, Zamanı Gelenler, Bölge/Mekân, Sevenler 💙 Özlediklerimiz) */}
       <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', marginBottom: '1rem' }}>
+        <button
+          type="button"
+          className={`btn ${activeSubTab === 'general' ? 'btn-primary' : 'btn-outline'}`}
+          onClick={() => setActiveSubTab('general')}
+          style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem', fontWeight: 700 }}
+        >
+          <span>📝 Genel ({activeGeneralPromises.length})</span>
+        </button>
+
         <button
           type="button"
           className={`btn ${activeSubTab === 'promises' ? 'btn-primary' : 'btn-outline'}`}
           onClick={() => setActiveSubTab('promises')}
           style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem', fontWeight: 700 }}
         >
-          <span>⏰ Zamanı Gelen Sözler ({activeTimePromises.length})</span>
+          <span>⏰ Zamanı Gelenler ({activeDatedPromises.length})</span>
           {overdueOrTodayCount > 0 && (
             <span style={{ background: '#ef4444', color: '#fff', borderRadius: '999px', padding: '1px 7px', fontSize: '0.72rem', fontWeight: 800 }}>
               {overdueOrTodayCount} acil
@@ -612,25 +797,76 @@ export default function InviteTracker() {
 
         <button
           type="button"
-          className={`btn ${activeSubTab === 'fans' ? 'btn-primary' : 'btn-outline'}`}
-          onClick={() => setActiveSubTab('fans')}
-          style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem', fontWeight: 700 }}
-        >
-          <span>💛 Sevenler &amp; Özlediklerimiz ({fansAll.length})</span>
-        </button>
-
-        <button
-          type="button"
           className={`btn ${activeSubTab === 'regions' ? 'btn-primary' : 'btn-outline'}`}
           onClick={() => setActiveSubTab('regions')}
           style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem', fontWeight: 700 }}
         >
-          <span>📍 Bölge &amp; Mekân Bekleyenler ({locationTriggeredPromises.length})</span>
+          <span>📍 Bölge/Mekân ({locationTriggeredPromises.length})</span>
+        </button>
+
+        <button
+          type="button"
+          className={`btn ${activeSubTab === 'fans' ? 'btn-primary' : 'btn-outline'}`}
+          onClick={() => setActiveSubTab('fans')}
+          style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem', fontWeight: 700 }}
+        >
+          <span>Sevenler 💙 Özlediklerimiz ({fansAll.length})</span>
         </button>
       </div>
 
       {/* =================================================================== */}
-      {/* SUB-TAB 1: ZAMANI GELEN SÖZLER                                      */}
+      {/* SUB-TAB 1: GENEL (Tarih ve Bölge/Mekân girilmemiş sözler)           */}
+      {/* =================================================================== */}
+      {activeSubTab === 'general' && (
+        <div>
+          <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap', alignItems: 'center', marginBottom: '1rem', padding: '0.75rem', background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: '12px' }}>
+            <input
+              type="text"
+              placeholder="Misafir adı veya söz notu ara..."
+              value={generalSearch}
+              onChange={(e) => setGeneralSearch(e.target.value)}
+              style={{ flex: '1 1 240px', margin: 0, padding: '0.5rem 0.75rem' }}
+            />
+            <select
+              value={generalStatusFilter}
+              onChange={(e) => setGeneralStatusFilter(e.target.value)}
+              style={{ width: 'auto', minWidth: '175px', margin: 0, padding: '0.5rem 0.65rem', cursor: 'pointer', backgroundColor: 'var(--surface)' }}
+            >
+              <option value="active">Aktif Sözler ({activeGeneralPromises.length})</option>
+              <option value="all">Tüm Durumlar ({generalPromisesAll.length})</option>
+              {PROMISE_STATUSES.map(st => (
+                <option key={st.value} value={st.value}>{st.icon} {st.value}</option>
+              ))}
+            </select>
+          </div>
+
+          {filteredGeneralPromises.length === 0 ? (
+            <div style={{ padding: '2.5rem 1.5rem', textAlign: 'center', background: 'var(--surface)', border: '1px dashed var(--border-strong)', borderRadius: '14px', color: 'var(--text-muted)' }}>
+              <div style={{ fontSize: '2rem', marginBottom: '0.5rem' }}>📝</div>
+              <div style={{ fontWeight: 700, color: 'var(--text-main)', marginBottom: '0.35rem' }}>
+                Bu filtreye uygun genel geliş sözü bulunamadı.
+              </div>
+              <div style={{ fontSize: '0.86rem', marginBottom: '1rem' }}>
+                Tarih ve bölge/mekân belirtmeden eklediğiniz genel notlar burada kutu kutu listelenir.
+              </div>
+              <button type="button" className="btn btn-primary btn-sm" onClick={() => openNewPromiseModal(null)}>
+                + Yeni Geliş Sözü Ekle
+              </button>
+            </div>
+          ) : (
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: '0.75rem' }}>
+              {filteredGeneralPromises.map(p => (
+                <div key={p.PromiseID} style={{ border: '1px solid var(--border-strong)', borderRadius: '12px', padding: '0.45rem', background: 'var(--surface-muted)' }}>
+                  {renderCompactPromiseCard(p, { showTimingBadge: false, showSnooze: false, showLocationMeta: false })}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* =================================================================== */}
+      {/* SUB-TAB 2: ZAMANI GELENLER (Bu Hafta / Gelecek Hafta / Bir Ay / Sonrası) */}
       {/* =================================================================== */}
       {activeSubTab === 'promises' && (
         <div>
@@ -646,223 +882,57 @@ export default function InviteTracker() {
             <select
               value={promiseStatusFilter}
               onChange={(e) => setPromiseStatusFilter(e.target.value)}
-              style={{ width: 'auto', minWidth: '170px', margin: 0, padding: '0.5rem 0.65rem', cursor: 'pointer', backgroundColor: 'var(--surface)' }}
+              style={{ width: 'auto', minWidth: '175px', margin: 0, padding: '0.5rem 0.65rem', cursor: 'pointer', backgroundColor: 'var(--surface)' }}
             >
-              <option value="active">Aktif Sözler ({activeTimePromises.length})</option>
-              <option value="all">Tüm Durumlar ({timeBasedPromisesAll.length})</option>
+              <option value="active">Aktif Sözler ({activeDatedPromises.length})</option>
+              <option value="all">Tüm Durumlar ({datedPromisesAll.length})</option>
               {PROMISE_STATUSES.map(st => (
                 <option key={st.value} value={st.value}>{st.icon} {st.value}</option>
               ))}
             </select>
-            <select
-              value={promiseTimingFilter}
-              onChange={(e) => setPromiseTimingFilter(e.target.value)}
-              style={{ width: 'auto', minWidth: '175px', margin: 0, padding: '0.5rem 0.65rem', cursor: 'pointer', backgroundColor: 'var(--surface)' }}
-            >
-              <option value="all">Tüm Zamanlar</option>
-              <option value="due">⚠️ Zamanı Gelen / Geciken</option>
-              <option value="upcoming14">🔥 Yaklaşan (14 Gün)</option>
-              <option value="undated">📝 Tarihsiz Genel Sözler</option>
-            </select>
           </div>
 
-          {filteredPromises.length === 0 ? (
+          {groupedDatedPromises.length === 0 ? (
             <div style={{ padding: '2.5rem 1.5rem', textAlign: 'center', background: 'var(--surface)', border: '1px dashed var(--border-strong)', borderRadius: '14px', color: 'var(--text-muted)' }}>
-              <div style={{ fontSize: '2rem', marginBottom: '0.5rem' }}>📅</div>
+              <div style={{ fontSize: '2rem', marginBottom: '0.5rem' }}>⏰</div>
               <div style={{ fontWeight: 700, color: 'var(--text-main)', marginBottom: '0.35rem' }}>
-                Bu filtreye uygun geliş sözü bulunamadı.
+                Bu filtreye uygun tarihli geliş sözü bulunamadı.
               </div>
               <div style={{ fontSize: '0.86rem', marginBottom: '1rem' }}>
-                Misafirlerinizin &quot;haftaya geleceğim&quot;, &quot;havalar ısınsın&quot; veya &quot;Girne&apos;ye gelirsen seslen&quot; gibi sözlerini kaydedip buradan takip edebilirsiniz.
+                Tarih belirlediğiniz geliş sözleri burada <strong>Bu Hafta</strong>, <strong>Gelecek Hafta</strong>, <strong>Bir Ay</strong> ve <strong>Sonrası</strong> kutularında otomatik gruplanır.
               </div>
               <button type="button" className="btn btn-primary btn-sm" onClick={() => openNewPromiseModal(null)}>
-                + İlk Sözü Ekle
+                + Yeni Geliş Sözü Ekle
               </button>
             </div>
           ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.7rem' }}>
-              {filteredPromises.map(p => {
-                const guest = guestMap.get(Number(p.GuestID));
-                const stats = attendanceMap.get(Number(p.GuestID));
-                const stMeta = getPromiseStatusMeta(p.Status);
-                const active = isPromiseActive(p);
-                const diff = daysDiffFromToday(p.TargetDate);
-
-                let timingBadge = null;
-                if (active) {
-                  if (diff !== null && diff < 0) {
-                    timingBadge = { text: `⚠️ ${Math.abs(diff)} gün geçti`, bg: 'rgba(239,68,68,0.14)', color: '#dc2626', border: 'rgba(239,68,68,0.4)' };
-                  } else if (diff === 0) {
-                    timingBadge = { text: '🔥 Bugün!', bg: 'rgba(239,68,68,0.16)', color: '#dc2626', border: 'rgba(239,68,68,0.45)' };
-                  } else if (diff !== null && diff <= 7) {
-                    timingBadge = { text: `🔥 ${diff} gün kaldı`, bg: 'rgba(245,158,11,0.16)', color: '#b45309', border: 'rgba(245,158,11,0.45)' };
-                  } else if (diff !== null) {
-                    timingBadge = { text: `📅 ${diff} gün kaldı`, bg: 'rgba(14,165,233,0.12)', color: '#0369a1', border: 'rgba(14,165,233,0.35)' };
-                  } else if (p.TargetCityName || p.TargetVenueID) {
-                    timingBadge = { text: '📍 Bölge / Mekân Bekliyor', bg: 'rgba(139,92,246,0.13)', color: '#6d28d9', border: 'rgba(139,92,246,0.35)' };
-                  }
-                }
-
-                const venueName = p.TargetVenueName || (p.TargetVenueID ? venueMap.get(Number(p.TargetVenueID))?.VenueName : '');
-
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: '0.85rem', alignItems: 'start' }}>
+              {groupedDatedPromises.map(group => {
+                const hasUrgent = group.key === 'this_week' && group.items.some(p => {
+                  const d = daysDiffFromToday(p.TargetDate);
+                  return isPromiseActive(p) && d !== null && d <= 0;
+                });
                 return (
-                  <div
-                    key={p.PromiseID}
-                    style={{
-                      background: 'var(--surface)',
-                      border: `1px solid ${active && diff !== null && diff <= 0 ? 'rgba(239,68,68,0.45)' : 'var(--border)'}`,
-                      borderLeft: `4px solid ${active && diff !== null && diff <= 0 ? '#ef4444' : stMeta.color}`,
-                      borderRadius: '12px',
-                      padding: '0.9rem 1rem',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: '0.6rem',
-                      opacity: active ? 1 : 0.78
-                    }}
-                  >
-                    {/* Top Row: Guest Info + Status/Timing Badges */}
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
-                        {renderAvatar(guest, 36)}
-                        <div>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
-                            <button
-                              type="button"
-                              onClick={() => guest && openGuestCard(guest)}
-                              style={{
-                                background: 'none',
-                                border: 'none',
-                                padding: 0,
-                                fontWeight: 800,
-                                fontSize: '0.96rem',
-                                color: 'var(--primary-strong)',
-                                cursor: guest ? 'pointer' : 'default',
-                                textDecoration: 'none'
-                              }}
-                              title="Misafir kartını aç"
-                            >
-                              {guest?.FullName || p.GuestFullName || `Misafir #${p.GuestID}`}
-                            </button>
-                            {guest && renderLoyaltyPill(guest.LoyaltyLevel)}
-                            {guest && renderLastInvitedBadge(guest.LastInvitedAt)}
-                          </div>
-                          <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)', display: 'flex', gap: '0.7rem', flexWrap: 'wrap', marginTop: '2px' }}>
-                            {stats && stats.lastGig ? (
-                              <span>Son sahne: <strong>{formatTrDate(stats.lastGig.dateStr)}</strong> ({stats.daysSinceLast}g önce)</span>
-                            ) : (
-                              <span>Henüz sahne kaydı yok</span>
-                            )}
-                            {guest && (guest.CyprusCityName || guest.TurkeyCityName || guest.City) && (
-                              <span>🏠 {[guest.CyprusCityName || guest.City, guest.TurkeyCityName || guest.CityTR].filter(Boolean).join(' / ')}</span>
-                            )}
-                          </div>
-                        </div>
-                      </div>
-
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
-                        {timingBadge && (
-                          <span style={{ padding: '3px 9px', borderRadius: '999px', fontSize: '0.75rem', fontWeight: 700, background: timingBadge.bg, color: timingBadge.color, border: `1px solid ${timingBadge.border}` }}>
-                            {timingBadge.text}
-                          </span>
-                        )}
-                        <span style={{ padding: '3px 9px', borderRadius: '999px', fontSize: '0.75rem', fontWeight: 700, background: stMeta.bg, color: stMeta.color, border: `1px solid ${stMeta.border}` }}>
-                          {stMeta.icon} {p.Status}
-                        </span>
-                      </div>
+                  <div key={group.key} style={{ border: '1px solid var(--border-strong)', borderRadius: '12px', overflow: 'hidden', background: 'var(--surface-muted)' }}>
+                    <div
+                      style={{
+                        padding: '0.55rem 0.8rem',
+                        background: hasUrgent ? 'rgba(239, 68, 68, 0.12)' : 'var(--primary-soft)',
+                        borderBottom: '1px solid var(--border)',
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center'
+                      }}
+                    >
+                      <strong style={{ fontSize: '0.9rem', color: hasUrgent ? '#dc2626' : 'var(--primary-strong)' }}>
+                        {group.title}
+                      </strong>
+                      <span style={{ fontSize: '0.75rem', fontWeight: 800, background: hasUrgent ? '#ef4444' : 'var(--primary)', color: '#fff', borderRadius: '999px', padding: '1px 8px' }}>
+                        {group.items.length}
+                      </span>
                     </div>
-
-                    {/* Quote / Note */}
-                    <div style={{ padding: '0.55rem 0.75rem', borderRadius: '8px', background: 'var(--surface-muted)', fontSize: '0.92rem', color: 'var(--text-main)', fontStyle: 'italic', borderLeft: '3px solid var(--border-strong)' }}>
-                      &ldquo;{p.Note}&rdquo;
-                    </div>
-
-                    {/* Meta + Actions */}
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.6rem' }}>
-                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem', fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-                        {p.TargetDate && (
-                          <span>🗓️ Hedef: <strong style={{ color: 'var(--text-main)' }}>{formatTrDate(p.TargetDate)}</strong>{p.TargetPeriodLabel ? ` (${p.TargetPeriodLabel})` : ''}</span>
-                        )}
-                        {p.TargetCityName && (
-                          <span>📍 Bölge: <strong style={{ color: 'var(--text-main)' }}>{p.TargetCityName}</strong></span>
-                        )}
-                        {venueName && (
-                          <span>🎤 Mekân: <strong style={{ color: 'var(--text-main)' }}>{venueName}</strong></span>
-                        )}
-                        {p.CreatedAt && (
-                          <span>📝 Söz Tarihi: {formatTrDate(p.CreatedAt)}</span>
-                        )}
-                      </div>
-
-                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.35rem', alignItems: 'center' }}>
-                        {guest && (
-                          <button
-                            type="button"
-                            className="btn btn-sm btn-outline"
-                            style={{ padding: '0.28rem 0.6rem', fontSize: '0.78rem' }}
-                            onClick={() => setContactModal({ guest, promise: p })}
-                          >
-                            💬 İletişim
-                          </button>
-                        )}
-                        {active && p.Status !== 'Davet Edildi' && (
-                          <button
-                            type="button"
-                            className="btn btn-sm btn-outline"
-                            style={{ padding: '0.28rem 0.6rem', fontSize: '0.78rem', color: '#7c3aed', borderColor: 'rgba(139,92,246,0.4)' }}
-                            onClick={() => handleQuickPromiseStatus(p, 'Davet Edildi')}
-                          >
-                            📩 Davet Edildi
-                          </button>
-                        )}
-                        {active && (
-                          <>
-                            <button
-                              type="button"
-                              className="btn btn-sm btn-outline"
-                              style={{ padding: '0.28rem 0.5rem', fontSize: '0.76rem' }}
-                              title="Hatırlatmayı +1 Hafta ertele"
-                              onClick={() => handleSnoozePromise(p, 7)}
-                            >
-                              +1 Hafta
-                            </button>
-                            <button
-                              type="button"
-                              className="btn btn-sm btn-outline"
-                              style={{ padding: '0.28rem 0.5rem', fontSize: '0.76rem' }}
-                              title="Hatırlatmayı +1 Ay ertele"
-                              onClick={() => handleSnoozePromise(p, 30)}
-                            >
-                              +1 Ay
-                            </button>
-                            <button
-                              type="button"
-                              className="btn btn-sm btn-outline"
-                              style={{ padding: '0.28rem 0.6rem', fontSize: '0.78rem', color: '#047857', borderColor: 'rgba(16,185,129,0.45)' }}
-                              onClick={() => handleQuickPromiseStatus(p, 'Geldi')}
-                            >
-                              ✅ Geldi
-                            </button>
-                          </>
-                        )}
-                        <button
-                          type="button"
-                          className="btn btn-sm btn-outline"
-                          style={{ padding: '0.28rem 0.5rem', fontSize: '0.78rem' }}
-                          title="Düzenle"
-                          onClick={() => openEditPromiseModal(p)}
-                        >
-                          ✏️
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-sm btn-outline"
-                          style={{ padding: '0.28rem 0.5rem', fontSize: '0.78rem', color: 'var(--danger)' }}
-                          title="Sil"
-                          onClick={() => handleDeletePromise(p)}
-                        >
-                          🗑️
-                        </button>
-                      </div>
+                    <div style={{ padding: '0.6rem', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+                      {group.items.map(p => renderCompactPromiseCard(p, { showTimingBadge: true, showSnooze: true, showLocationMeta: true }))}
                     </div>
                   </div>
                 );
@@ -1129,24 +1199,33 @@ export default function InviteTracker() {
               <h3 style={{ margin: 0, fontSize: '1rem', fontWeight: 800, color: 'var(--text-main)' }}>
                 📍 &ldquo;Bu Bölgeye / Mekâna Gelirsen Haber Ver&rdquo; Diyenler ({filteredLocationPromises.length})
               </h3>
-              <select
-                value={regionPromiseStatusFilter}
-                onChange={(e) => setRegionPromiseStatusFilter(e.target.value)}
-                style={{ width: 'auto', minWidth: '165px', margin: 0, padding: '0.38rem 0.6rem', fontSize: '0.82rem', cursor: 'pointer', backgroundColor: 'var(--surface)' }}
-              >
-                <option value="active">Aktif Sözler ({locationTriggeredPromises.length})</option>
-                <option value="all">Tüm Durumlar ({allLocationPromises.length})</option>
-                {PROMISE_STATUSES.map(st => (
-                  <option key={st.value} value={st.value}>{st.icon} {st.value}</option>
-                ))}
-              </select>
+              <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', alignItems: 'center' }}>
+                <input
+                  type="text"
+                  placeholder="İsim, şehir, mekân veya not ara..."
+                  value={regionPromiseSearch}
+                  onChange={(e) => setRegionPromiseSearch(e.target.value)}
+                  style={{ width: '210px', margin: 0, padding: '0.38rem 0.65rem', fontSize: '0.82rem' }}
+                />
+                <select
+                  value={regionPromiseStatusFilter}
+                  onChange={(e) => setRegionPromiseStatusFilter(e.target.value)}
+                  style={{ width: 'auto', minWidth: '165px', margin: 0, padding: '0.38rem 0.6rem', fontSize: '0.82rem', cursor: 'pointer', backgroundColor: 'var(--surface)' }}
+                >
+                  <option value="active">Aktif Sözler ({locationTriggeredPromises.length})</option>
+                  <option value="all">Tüm Durumlar ({allLocationPromises.length})</option>
+                  {PROMISE_STATUSES.map(st => (
+                    <option key={st.value} value={st.value}>{st.icon} {st.value}</option>
+                  ))}
+                </select>
+              </div>
             </div>
             {groupedLocationPromises.length === 0 ? (
               <div style={{ fontSize: '0.86rem', color: 'var(--text-muted)', padding: '0.75rem 0' }}>
                 Bu filtreye uygun bölge veya mekân bazlı geliş sözü bulunmuyor.
               </div>
             ) : (
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: '0.85rem' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: '0.85rem', alignItems: 'start' }}>
                 {groupedLocationPromises.map(group => (
                   <div key={group.key} style={{ border: '1px solid var(--border-strong)', borderRadius: '12px', overflow: 'hidden', background: 'var(--surface-muted)' }}>
                     <div style={{ padding: '0.55rem 0.8rem', background: 'var(--primary-soft)', borderBottom: '1px solid var(--border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -1156,63 +1235,7 @@ export default function InviteTracker() {
                       </span>
                     </div>
                     <div style={{ padding: '0.6rem', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-                      {group.items.map(p => {
-                        const guest = guestMap.get(Number(p.GuestID));
-                        const stMeta = getPromiseStatusMeta(p.Status);
-                        const active = isPromiseActive(p);
-                        return (
-                          <div key={p.PromiseID} style={{ background: 'var(--surface)', borderRadius: '8px', padding: '0.55rem 0.65rem', border: '1px solid var(--border)', opacity: active ? 1 : 0.75 }}>
-                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.4rem', marginBottom: '0.25rem', flexWrap: 'wrap' }}>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', minWidth: 0, flexWrap: 'wrap' }}>
-                                {renderAvatar(guest, 26)}
-                                <button
-                                  type="button"
-                                  onClick={() => guest && openGuestCard(guest)}
-                                  style={{ background: 'none', border: 'none', padding: 0, fontWeight: 700, fontSize: '0.86rem', color: 'var(--primary-strong)', cursor: 'pointer', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}
-                                >
-                                  {guest?.FullName || p.GuestFullName}
-                                </button>
-                                {guest && renderLoyaltyPill(guest.LoyaltyLevel)}
-                                {p.Status !== 'Bekliyor' && (
-                                  <span style={{ padding: '1px 6px', borderRadius: '999px', fontSize: '0.68rem', fontWeight: 700, background: stMeta.bg, color: stMeta.color, border: `1px solid ${stMeta.border}` }}>
-                                    {stMeta.icon} {p.Status}
-                                  </span>
-                                )}
-                              </div>
-                              <div style={{ display: 'flex', gap: '0.25rem' }}>
-                                {guest && (
-                                  <button type="button" className="btn btn-sm btn-outline" style={{ padding: '2px 6px', fontSize: '0.72rem' }} onClick={() => setContactModal({ guest, promise: p })} title="İletişim">
-                                    💬
-                                  </button>
-                                )}
-                                {active && p.Status !== 'Davet Edildi' && (
-                                  <button type="button" className="btn btn-sm btn-outline" style={{ padding: '2px 6px', fontSize: '0.72rem', color: '#7c3aed' }} onClick={() => handleQuickPromiseStatus(p, 'Davet Edildi')} title="Davet Edildi">
-                                    📩
-                                  </button>
-                                )}
-                                {active && (
-                                  <button type="button" className="btn btn-sm btn-outline" style={{ padding: '2px 6px', fontSize: '0.72rem', color: '#047857' }} onClick={() => handleQuickPromiseStatus(p, 'Geldi')} title="Geldi">
-                                    ✅
-                                  </button>
-                                )}
-                                <button type="button" className="btn btn-sm btn-outline" style={{ padding: '2px 6px', fontSize: '0.72rem' }} onClick={() => openEditPromiseModal(p)} title="Düzenle">
-                                  ✏️
-                                </button>
-                                <button type="button" className="btn btn-sm btn-outline" style={{ padding: '2px 6px', fontSize: '0.72rem', color: 'var(--danger)' }} onClick={() => handleDeletePromise(p)} title="Sil">
-                                  🗑️
-                                </button>
-                              </div>
-                            </div>
-                            <div style={{ fontSize: '0.8rem', color: 'var(--text-main)', fontStyle: 'italic' }}>
-                              &ldquo;{p.Note}&rdquo;
-                            </div>
-                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.6rem', fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '3px' }}>
-                              {p.TargetDate && <span>🗓️ Hedef: {formatTrDate(p.TargetDate)}</span>}
-                              {guest?.LastInvitedAt && <span>📩 Son davet: {formatTrDate(guest.LastInvitedAt)}</span>}
-                            </div>
-                          </div>
-                        );
-                      })}
+                      {group.items.map(p => renderCompactPromiseCard(p, { showTimingBadge: false, showSnooze: false, showLocationMeta: false }))}
                     </div>
                   </div>
                 ))}
