@@ -377,33 +377,6 @@ export const api = {
   },
 
   // ========================
-  // CITIES API
-  // ========================
-  getCities: async () => {
-    const list = await request('/cities');
-    return list.map(c => ({
-      CityID: Number(c.CityID),
-      CityName: c.CityName
-    }));
-  },
-
-  createCity: async (data) => {
-    const result = await request('/cities', 'POST', data);
-    return {
-      CityID: Number(result.CityID),
-      CityName: result.CityName
-    };
-  },
-
-  updateCity: async (id, data) => {
-    return request(`/cities/${id}`, 'PUT', data);
-  },
-
-  deleteCity: async (id) => {
-    return request(`/cities/${id}`, 'DELETE');
-  },
-
-  // ========================
   // LANGUAGES API
   // ========================
   getLanguages: async () => {

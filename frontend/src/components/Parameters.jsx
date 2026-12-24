@@ -62,10 +62,9 @@ const COLOR_PRESETS = [
 ];
 
 export default function Parameters() {
-  const [subTab, setSubTab] = useState('statuses'); // 'statuses', 'venues', 'cities', 'languages', 'schools', 'departments', 'locations', 'songGenres', 'songCategories', 'songEmotions'
+  const [subTab, setSubTab] = useState('statuses'); // 'statuses', 'venues', 'locations', 'languages', 'schools', 'departments', 'songGenres', 'songCategories', 'songEmotions'
   const [statuses, setStatuses] = useState([]);
   const [venues, setVenues] = useState([]);
-  const [cities, setCities] = useState([]);
   const [languages, setLanguages] = useState([]);
   const [schools, setSchools] = useState([]);
   const [departments, setDepartments] = useState([]);
@@ -103,10 +102,6 @@ export default function Parameters() {
     Abbreviation: ''
   });
 
-  const [isCityModalOpen, setIsCityModalOpen] = useState(false);
-  const [editingCity, setEditingCity] = useState(null);
-  const [cityForm, setCityForm] = useState({ CityName: '' });
-
   const [isLanguageModalOpen, setIsLanguageModalOpen] = useState(false);
   const [editingLanguage, setEditingLanguage] = useState(null);
   const [languageForm, setLanguageForm] = useState({ LanguageName: '' });
@@ -115,7 +110,6 @@ export default function Parameters() {
     const syncFromStore = () => {
       setStatuses([...store.statuses]);
       setVenues([...store.venues]);
-      setCities([...store.cities]);
       setLanguages([...store.languages]);
       setSchools([...store.schools]);
       setDepartments([...store.departments]);
@@ -203,9 +197,11 @@ export default function Parameters() {
       });
     } else {
       setEditingVenue(null);
+      const cyCities = (store.locationCities || []).filter(c => c.Country === 'CY');
+      const defaultCity = cyCities[0] || (store.locationCities || [])[0];
       setVenueForm({
         VenueName: '',
-        CityID: store.cities.length > 0 ? store.cities[0].CityID : '',
+        CityID: defaultCity ? defaultCity.LocationCityID : '',
         ContactPerson: '',
         ContactPhone: '',
         InstagramLink: '',
@@ -270,7 +266,7 @@ export default function Parameters() {
         await api.updateVenue(editingVenue.VenueID, venueForm);
         store.updateVenue(editingVenue.VenueID, {
           ...venueForm,
-          CityName: store.cities.find(c => c.CityID === Number(venueForm.CityID))?.CityName || '-'
+          CityName: (store.locationCities || []).find(c => Number(c.LocationCityID) === Number(venueForm.CityID))?.CityName || '-'
         });
       } else {
         const result = await api.createVenue(venueForm);
@@ -298,58 +294,6 @@ export default function Parameters() {
       try {
         await api.deleteVenue(venue.VenueID);
         store.removeVenue(venue.VenueID);
-      } catch (err) {
-        alert(err.message);
-      }
-    }
-  };
-
-  // City handlers
-  const openCityModal = (city = null) => {
-    if (city) {
-      setEditingCity(city);
-      setCityForm({ CityName: city.CityName });
-    } else {
-      setEditingCity(null);
-      setCityForm({ CityName: '' });
-    }
-    setIsCityModalOpen(true);
-  };
-
-  const closeCityModal = () => {
-    setIsCityModalOpen(false);
-    setEditingCity(null);
-  };
-
-  const handleCitySubmit = async (e) => {
-    e.preventDefault();
-    if (!cityForm.CityName.trim()) {
-      alert("Şehir adı boş bırakılamaz.");
-      return;
-    }
-
-    try {
-      if (editingCity) {
-        await api.updateCity(editingCity.CityID, cityForm);
-        store.updateCity(editingCity.CityID, cityForm);
-      } else {
-        const result = await api.createCity(cityForm);
-        store.addCity({
-          CityID: result.CityID,
-          CityName: result.CityName
-        });
-      }
-      closeCityModal();
-    } catch (err) {
-      alert(err.message);
-    }
-  };
-
-  const handleCityDelete = async (city) => {
-    if (window.confirm(`"${city.CityName}" şehir parametresini silmek istediğinize emin misiniz?`)) {
-      try {
-        await api.deleteCity(city.CityID);
-        store.removeCity(city.CityID);
       } catch (err) {
         alert(err.message);
       }
@@ -623,11 +567,11 @@ export default function Parameters() {
           📍 Mekanlar
         </button>
         <button
-          className={`btn ${subTab === 'cities' ? 'btn-primary' : 'btn-outline'}`}
-          onClick={() => setSubTab('cities')}
+          className={`btn ${subTab === 'locations' ? 'btn-primary' : 'btn-outline'}`}
+          onClick={() => setSubTab('locations')}
           style={{ padding: '0.5rem 1.25rem', borderRadius: '10px', fontSize: '0.9rem' }}
         >
-          🏙️ Şehirler
+          🗺️ Şehir / İlçe
         </button>
         <button
           className={`btn ${subTab === 'languages' ? 'btn-primary' : 'btn-outline'}`}
@@ -670,13 +614,6 @@ export default function Parameters() {
           style={{ padding: '0.5rem 1.25rem', borderRadius: '10px', fontSize: '0.9rem' }}
         >
           🎓 Bölümler
-        </button>
-        <button
-          className={`btn ${subTab === 'locations' ? 'btn-primary' : 'btn-outline'}`}
-          onClick={() => setSubTab('locations')}
-          style={{ padding: '0.5rem 1.25rem', borderRadius: '10px', fontSize: '0.9rem' }}
-        >
-          🗺️ Misafir Şehir / İlçe
         </button>
       </div>
 
@@ -836,50 +773,6 @@ export default function Parameters() {
                 })}
                 {venues.length === 0 && (
                   <tr><td colSpan="7" style={{ textAlign: 'center' }}>Kayıt bulunamadı.</td></tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
-
-      {/* --- CITIES VIEW --- */}
-      {subTab === 'cities' && (
-        <div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
-            <p style={{ margin: 0, fontSize: '0.92rem', color: 'var(--text-muted)' }}>
-              Mekanların bağlı olduğu şehir listelerini yönetin.
-            </p>
-            <button className="btn btn-primary btn-sm" onClick={() => openCityModal()}>
-              + Yeni Şehir Ekle
-            </button>
-          </div>
-
-          <div className="table-wrapper">
-            <table>
-              <thead>
-                <tr>
-                  <th>Şehir Adı</th>
-                  <th style={{ width: '150px', textAlign: 'right' }}>İşlemler</th>
-                </tr>
-              </thead>
-              <tbody>
-                {cities.map(c => {
-                  const usageCount = store.venues.filter(v => v.CityID === c.CityID).length;
-                  return (
-                  <tr key={c.CityID}>
-                    <td data-label="Şehir Adı" style={{ fontWeight: 600 }}>{c.CityName} <span style={{ color: 'var(--text-muted)', fontSize: '0.85em' }}>({usageCount})</span></td>
-                    <td data-label="İşlemler">
-                      <div className="action-btns">
-                        <button className="btn btn-sm btn-outline" onClick={() => openCityModal(c)}>Düzenle</button>
-                        <button className="btn btn-sm btn-danger" onClick={() => handleCityDelete(c)}>Sil</button>
-                      </div>
-                    </td>
-                  </tr>
-                  );
-                })}
-                {cities.length === 0 && (
-                  <tr><td colSpan="2" style={{ textAlign: 'center' }}>Kayıt bulunamadı.</td></tr>
                 )}
               </tbody>
             </table>
@@ -1059,9 +952,20 @@ export default function Parameters() {
                   }}
                 >
                   <option value="">Şehir Seçin...</option>
-                  {cities.map(c => (
-                    <option key={c.CityID} value={c.CityID}>{c.CityName}</option>
-                  ))}
+                  {locationCities.filter(c => c.Country === 'CY').length > 0 && (
+                    <optgroup label="🇨🇾 Kıbrıs">
+                      {locationCities.filter(c => c.Country === 'CY').map(c => (
+                        <option key={c.LocationCityID} value={c.LocationCityID}>{c.CityName}</option>
+                      ))}
+                    </optgroup>
+                  )}
+                  {locationCities.filter(c => c.Country === 'TR').length > 0 && (
+                    <optgroup label="🇹🇷 Türkiye">
+                      {locationCities.filter(c => c.Country === 'TR').map(c => (
+                        <option key={c.LocationCityID} value={c.LocationCityID}>{c.CityName}</option>
+                      ))}
+                    </optgroup>
+                  )}
                 </select>
               </div>
 
@@ -1118,35 +1022,6 @@ export default function Parameters() {
 
               <div className="modal-actions">
                 <button type="button" className="btn btn-outline" onClick={closeVenueModal}>İptal</button>
-                <button type="submit" className="btn btn-primary">Kaydet</button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* --- CITY ADD/EDIT MODAL --- */}
-      {isCityModalOpen && (
-        <div className="modal-overlay">
-          <div className="modal-content" style={{ maxWidth: '400px' }}>
-            <div className="modal-header">
-              <h2>{editingCity ? 'Şehri Düzenle' : 'Yeni Şehir Ekle'}</h2>
-              <button className="close-btn" onClick={closeCityModal}>&times;</button>
-            </div>
-            <form onSubmit={handleCitySubmit}>
-              <div className="form-group">
-                <label>Şehir Adı</label>
-                <input
-                  type="text"
-                  value={cityForm.CityName}
-                  onChange={e => setCityForm({ ...cityForm, CityName: e.target.value })}
-                  placeholder="Örn: İstanbul, Ankara..."
-                  required
-                />
-              </div>
-
-              <div className="modal-actions">
-                <button type="button" className="btn btn-outline" onClick={closeCityModal}>İptal</button>
                 <button type="submit" className="btn btn-primary">Kaydet</button>
               </div>
             </form>
@@ -1454,6 +1329,7 @@ export default function Parameters() {
                         ? Number(g.CyprusCityID) === Number(c.LocationCityID)
                         : Number(g.TurkeyCityID) === Number(c.LocationCityID)
                     ).length;
+                    const venueCnt = store.venues.filter(v => Number(v.CityID) === Number(c.LocationCityID)).length;
                     return (
                       <div
                         key={c.LocationCityID}
@@ -1475,7 +1351,7 @@ export default function Parameters() {
                             {c.CityName}
                           </div>
                           <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
-                            {distCnt} ilçe/belde • {guestCnt} misafir
+                            {distCnt} ilçe/belde • {guestCnt} misafir{venueCnt > 0 ? ` • ${venueCnt} mekân` : ''}
                           </div>
                         </div>
                         <div style={{ display: 'flex', gap: '0.3rem', flexShrink: 0 }} onClick={(e) => e.stopPropagation()}>

@@ -15,7 +15,6 @@ let _requests = [];
 let _statuses = [];
 let _venues  = [];
 let _gigs    = [];
-let _cities  = [];
 let _languages = [];
 let _schools = [];
 let _departments = [];
@@ -68,7 +67,6 @@ function _notify() {
       statuses: _statuses,
       venues: _venues,
       gigs: _gigs,
-      cities: _cities,
       languages: _languages,
       schools: _schools,
       departments: _departments,
@@ -102,7 +100,6 @@ const store = {
   get statuses() { return _statuses; },
   get venues()   { return _venues; },
   get gigs()     { return _gigs; },
-  get cities()   { return _cities; },
   get languages() { return _languages; },
   get schools()  { return _schools; },
   get departments() { return _departments; },
@@ -154,7 +151,6 @@ const store = {
             _statuses = parsed.statuses || [];
             _venues = parsed.venues || [];
             _gigs = parsed.gigs || [];
-            _cities = parsed.cities || [];
             _languages = parsed.languages || [];
             _schools = parsed.schools || [];
             _departments = parsed.departments || [];
@@ -176,7 +172,7 @@ const store = {
     }
 
     try {
-      const [artistsList, songsList, guestsList, requestsList, statusesList, venuesList, gigsList, citiesList, languagesList, schoolsList, departmentsList, locationsRes, guestPromisesList, notesList, songGenresList, songCategoriesList, songEmotionsList] = await Promise.all([
+      const [artistsList, songsList, guestsList, requestsList, statusesList, venuesList, gigsList, languagesList, schoolsList, departmentsList, locationsRes, guestPromisesList, notesList, songGenresList, songCategoriesList, songEmotionsList] = await Promise.all([
         api.getArtists(),
         api.getSongs(),
         api.getGuests(),
@@ -184,7 +180,6 @@ const store = {
         api.getStatuses(),
         api.getVenues(),
         api.getGigs(),
-        api.getCities(),
         api.getLanguages(),
         api.getSchools(),
         api.getDepartments(),
@@ -301,16 +296,6 @@ const store = {
         StatusName: s.StatusName,
         Color: s.Color
       }));
-
-      // 6. Şehirleri yükle
-      _cities = citiesList.map(c => ({
-        CityID: Number(c.CityID),
-        CityName: c.CityName
-      }));
-      _cities.sort((a, b) =>
-        (a.CityName || '').toLocaleLowerCase('tr-TR')
-          .localeCompare((b.CityName || '').toLocaleLowerCase('tr-TR'), 'tr')
-      );
 
       // 7. Mekanları yükle
       _venues = venuesList.map(v => ({
@@ -691,34 +676,6 @@ const store = {
     _notify();
   },
 
-  // ── Şehir mutasyonları ───────────────────────────────────────────────────
-  addCity(city) {
-    _cities.push(city);
-    _cities.sort((a, b) =>
-      (a.CityName || '').toLocaleLowerCase('tr-TR')
-        .localeCompare((b.CityName || '').toLocaleLowerCase('tr-TR'), 'tr')
-    );
-    _notify();
-  },
-
-  updateCity(id, data) {
-    const idx = _cities.findIndex(c => c.CityID === id);
-    if (idx !== -1) {
-      _cities[idx] = { ..._cities[idx], ...data };
-      _cities.sort((a, b) =>
-        (a.CityName || '').toLocaleLowerCase('tr-TR')
-          .localeCompare((b.CityName || '').toLocaleLowerCase('tr-TR'), 'tr')
-      );
-      _venues = _venues.map(v => v.CityID === id ? { ...v, CityName: data.CityName } : v);
-    }
-    _notify();
-  },
-
-  removeCity(id) {
-    _cities = _cities.filter(c => c.CityID !== id);
-    _notify();
-  },
-
   // ── Dil mutasyonları ─────────────────────────────────────────────────────
   addLanguage(lang) {
     _languages.push(lang);
@@ -852,6 +809,13 @@ const store = {
         }
         return g;
       });
+      const affectedVenueIds = new Set(
+        _venues.filter(v => Number(v.CityID) === cid).map(v => Number(v.VenueID))
+      );
+      _venues = _venues.map(v => Number(v.CityID) === cid ? { ...v, CityName: data.CityName } : v);
+      if (affectedVenueIds.size > 0) {
+        _gigs = _gigs.map(g => affectedVenueIds.has(Number(g.VenueID)) ? { ...g, CityName: data.CityName } : g);
+      }
     }
     _notify();
   },

@@ -520,27 +520,6 @@ export const initializeDB = () => {
     }
 
     // ----------------------------------------------------
-    // CITIES TABLE CREATION & MIGRATIONS
-    // ----------------------------------------------------
-    try {
-        db.exec(`
-            CREATE TABLE IF NOT EXISTS Cities (
-                CityID INTEGER PRIMARY KEY AUTOINCREMENT,
-                CityName TEXT NOT NULL UNIQUE
-            );
-        `);
-
-        // Seed default city if empty
-        const cityCount = db.prepare("SELECT COUNT(*) as count FROM Cities").get().count;
-        if (cityCount === 0) {
-            console.log("Seeding default city: İstanbul...");
-            db.prepare("INSERT INTO Cities (CityName) VALUES (?)").run("İstanbul");
-        }
-    } catch (e) {
-        console.error("Migration error while initializing Cities table:", e);
-    }
-
-    // ----------------------------------------------------
     // LANGUAGES TABLE CREATION & MIGRATIONS
     // ----------------------------------------------------
     try {
@@ -632,16 +611,16 @@ export const initializeDB = () => {
         if (!hasCityID) {
             console.log("Migrating Venues table: Adding CityID column...");
 
-            // Get default city ID
-            const defaultCity = db.prepare("SELECT CityID FROM Cities WHERE CityName = ?").get("İstanbul")
-                || db.prepare("SELECT CityID FROM Cities LIMIT 1").get();
-            const defaultCityID = defaultCity ? defaultCity.CityID : 1;
+            const hasLocCities = Boolean(db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='LocationCities'").get());
+            let defaultCityID = 1;
+            if (hasLocCities) {
+                const defaultCity = db.prepare("SELECT LocationCityID FROM LocationCities WHERE Country = 'CY' LIMIT 1").get()
+                    || db.prepare("SELECT LocationCityID FROM LocationCities LIMIT 1").get();
+                if (defaultCity) defaultCityID = defaultCity.LocationCityID;
+            }
 
             db.transaction(() => {
-                // Rename Venues to Venues_old
                 db.exec("ALTER TABLE Venues RENAME TO Venues_old;");
-
-                // Create new Venues table
                 db.exec(`
                     CREATE TABLE Venues (
                         VenueID INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -652,17 +631,14 @@ export const initializeDB = () => {
                         InstagramLink TEXT,
                         Notes TEXT,
                         GoogleMapsLink TEXT,
-                        FOREIGN KEY (CityID) REFERENCES Cities(CityID)
+                        Abbreviation TEXT,
+                        FOREIGN KEY (CityID) REFERENCES LocationCities(LocationCityID)
                     );
                 `);
-
-                // Copy old records to new table with default city
                 db.prepare(`
-                    INSERT INTO Venues (VenueID, VenueName, CityID, ContactPerson, ContactPhone, InstagramLink, Notes, GoogleMapsLink)
-                    SELECT VenueID, VenueName, ?, ContactPerson, ContactPhone, InstagramLink, NULL, NULL FROM Venues_old;
+                    INSERT INTO Venues (VenueID, VenueName, CityID, ContactPerson, ContactPhone, InstagramLink, Notes, GoogleMapsLink, Abbreviation)
+                    SELECT VenueID, VenueName, ?, ContactPerson, ContactPhone, InstagramLink, NULL, NULL, '' FROM Venues_old;
                 `).run(defaultCityID);
-
-                // Drop old table
                 db.exec("DROP TABLE Venues_old;");
             })();
             console.log("Venues table migration complete.");
@@ -680,9 +656,13 @@ export const initializeDB = () => {
         if (!hasVenueID) {
             console.log("Migrating Gigs table: Replacing VenueName with VenueID...");
 
-            const defaultCity = db.prepare("SELECT CityID FROM Cities WHERE CityName = ?").get("İstanbul")
-                || db.prepare("SELECT CityID FROM Cities LIMIT 1").get();
-            const defaultCityID = defaultCity ? defaultCity.CityID : 1;
+            const hasLocCities = Boolean(db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='LocationCities'").get());
+            let defaultCityID = 1;
+            if (hasLocCities) {
+                const defaultCity = db.prepare("SELECT LocationCityID FROM LocationCities WHERE Country = 'CY' LIMIT 1").get()
+                    || db.prepare("SELECT LocationCityID FROM LocationCities LIMIT 1").get();
+                if (defaultCity) defaultCityID = defaultCity.LocationCityID;
+            }
 
             db.transaction(() => {
                 // Rename Gigs to Gigs_old
@@ -2097,6 +2077,114 @@ export const initializeDB = () => {
         }
     } catch (e) {
         console.error("Migration error while creating LocationCities/LocationDistricts/Guest_Promises:", e);
+    }
+
+    // ----------------------------------------------------
+    // MIGRATE VENUES FROM LEGACY Cities TABLE -> LocationCities & DROP Cities
+    // ----------------------------------------------------
+    try {
+        const hasOldCities = Boolean(
+            db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='Cities'").get()
+        );
+        const venueFks = db.prepare("PRAGMA foreign_key_list(Venues)").all();
+        const venuesRefOldCities = venueFks.some(fk => fk.table === 'Cities');
+
+        if (venuesRefOldCities || hasOldCities) {
+            const oldCityMap = new Map();
+            if (hasOldCities) {
+                for (const c of db.prepare('SELECT * FROM Cities').all()) {
+                    oldCityMap.set(Number(c.CityID), (c.CityName || '').trim());
+                }
+            }
+
+            const locCities = db.prepare('SELECT * FROM LocationCities').all();
+            const locByNorm = new Map();
+            // Add TR first, then CY so CY takes priority on same name
+            locCities.filter(c => c.Country === 'TR').forEach(c => {
+                locByNorm.set(normalizeTrText(c.CityName), Number(c.LocationCityID));
+            });
+            locCities.filter(c => c.Country === 'CY').forEach(c => {
+                locByNorm.set(normalizeTrText(c.CityName), Number(c.LocationCityID));
+            });
+
+            const fallbackCityRow = locCities.find(c => c.Country === 'CY') || locCities[0];
+            const fallbackCityId = fallbackCityRow ? Number(fallbackCityRow.LocationCityID) : 1;
+
+            const insLocCity = db.prepare('INSERT OR IGNORE INTO LocationCities (Country, CityName) VALUES (?, ?)');
+            const selLocCity = db.prepare('SELECT LocationCityID FROM LocationCities WHERE Country = ? AND CityName = ?');
+
+            db.pragma('foreign_keys = OFF');
+            try {
+                const migrateVenuesTx = db.transaction(() => {
+                    if (venuesRefOldCities) {
+                        const existingVenues = db.prepare('SELECT * FROM Venues').all();
+
+                        db.exec('ALTER TABLE Venues RENAME TO Venues_legacy_mig;');
+                        db.exec(`
+                            CREATE TABLE Venues (
+                                VenueID INTEGER PRIMARY KEY AUTOINCREMENT,
+                                VenueName TEXT NOT NULL UNIQUE,
+                                CityID INTEGER NOT NULL,
+                                ContactPerson TEXT,
+                                ContactPhone TEXT,
+                                InstagramLink TEXT,
+                                Notes TEXT,
+                                GoogleMapsLink TEXT,
+                                Abbreviation TEXT,
+                                FOREIGN KEY (CityID) REFERENCES LocationCities(LocationCityID)
+                            );
+                        `);
+
+                        const insertVenue = db.prepare(`
+                            INSERT INTO Venues (VenueID, VenueName, CityID, ContactPerson, ContactPhone, InstagramLink, Notes, GoogleMapsLink, Abbreviation)
+                            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        `);
+
+                        for (const v of existingVenues) {
+                            const oldName = oldCityMap.get(Number(v.CityID)) || '';
+                            let newCityId = oldName ? locByNorm.get(normalizeTrText(oldName)) : null;
+
+                            if (!newCityId && oldName) {
+                                insLocCity.run('CY', oldName);
+                                const created = selLocCity.get('CY', oldName);
+                                if (created) {
+                                    newCityId = Number(created.LocationCityID);
+                                    locByNorm.set(normalizeTrText(oldName), newCityId);
+                                }
+                            }
+                            if (!newCityId) {
+                                newCityId = fallbackCityId;
+                            }
+
+                            insertVenue.run(
+                                v.VenueID,
+                                v.VenueName,
+                                newCityId,
+                                v.ContactPerson || '',
+                                v.ContactPhone || '',
+                                v.InstagramLink || '',
+                                v.Notes || '',
+                                v.GoogleMapsLink || '',
+                                v.Abbreviation || ''
+                            );
+                        }
+
+                        db.exec('DROP TABLE Venues_legacy_mig;');
+                        console.log(`[DB Migration] ${existingVenues.length} mekan kaydı LocationCities tablosuna taşındı.`);
+                    }
+
+                    if (hasOldCities) {
+                        db.exec('DROP TABLE IF EXISTS Cities;');
+                        console.log('[DB Migration] Eski Cities tablosu kaldırıldı.');
+                    }
+                });
+                migrateVenuesTx();
+            } finally {
+                db.pragma('foreign_keys = ON');
+            }
+        }
+    } catch (e) {
+        console.error("Migration error while migrating Venues to LocationCities:", e);
     }
 
     console.log("Database tables initialized.");

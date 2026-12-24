@@ -2043,69 +2043,6 @@ app.delete('/api/statuses/:id', (req, res) => {
 });
 
 // ========================
-// CITIES API
-// ========================
-app.get('/api/cities', (req, res) => {
-    try {
-        const cities = db.prepare('SELECT * FROM Cities ORDER BY CityName ASC').all();
-        res.json(cities.map(c => ({
-            CityID: Number(c.CityID),
-            CityName: c.CityName
-        })));
-    } catch (err) {
-        res.status(500).json({ error: err.message });
-    }
-});
-
-app.post('/api/cities', (req, res) => {
-    try {
-        const { CityName } = req.body;
-        if (!CityName || !CityName.trim()) {
-            return res.status(400).json({ error: 'Şehir adı boş olamaz!' });
-        }
-        const existing = db.prepare('SELECT * FROM Cities WHERE TRIM(LOWER(CityName)) = TRIM(LOWER(?))').get(CityName);
-        if (existing) {
-            return res.status(400).json({ error: 'Bu şehir zaten tanımlı!' });
-        }
-        const info = db.prepare('INSERT INTO Cities (CityName) VALUES (?)').run(CityName.trim());
-        res.status(201).json({ CityID: Number(info.lastInsertRowid), CityName: CityName.trim() });
-    } catch (err) {
-        res.status(500).json({ error: err.message });
-    }
-});
-
-app.put('/api/cities/:id', (req, res) => {
-    try {
-        const { CityName } = req.body;
-        const cityId = req.params.id;
-        if (!CityName || !CityName.trim()) {
-            return res.status(400).json({ error: 'Şehir adı boş olamaz!' });
-        }
-        const existing = db.prepare('SELECT * FROM Cities WHERE TRIM(LOWER(CityName)) = TRIM(LOWER(?)) AND CityID != ?').get(CityName, cityId);
-        if (existing) {
-            return res.status(400).json({ error: 'Bu isimde başka bir şehir zaten tanımlı!' });
-        }
-        db.prepare('UPDATE Cities SET CityName = ? WHERE CityID = ?').run(CityName.trim(), cityId);
-        res.json({ message: 'Şehir güncellendi.' });
-    } catch (err) {
-        res.status(500).json({ error: err.message });
-    }
-});
-
-app.delete('/api/cities/:id', (req, res) => {
-    try {
-        const inUse = db.prepare('SELECT COUNT(*) as count FROM Venues WHERE CityID = ?').get(req.params.id).count;
-        if (inUse > 0) {
-            return res.status(400).json({ error: 'Bu şehir kullanımda olan mekânlar olduğundan silinemez!' });
-        }
-        db.prepare('DELETE FROM Cities WHERE CityID = ?').run(req.params.id);
-        res.json({ message: 'Şehir silindi.' });
-    } catch (err) {
-        res.status(500).json({ error: err.message });
-    }
-});
-
-// ========================
 // LANGUAGES API
 // ========================
 app.get('/api/languages', (req, res) => {
@@ -2433,6 +2370,14 @@ app.delete('/api/locations/cities/:id', (req, res) => {
         if (!existingCity) {
             return res.status(404).json({ error: 'Şehir bulunamadı.' });
         }
+        const usedByVenues = db.prepare(
+            'SELECT COUNT(*) as cnt FROM Venues WHERE CityID = ?'
+        ).get(cityId).cnt;
+        if (usedByVenues > 0) {
+            return res.status(400).json({
+                error: `Bu şehir ${usedByVenues} mekân kaydında kullanılıyor. Silmek için önce ilgili mekânlardaki şehir seçimini değiştirmeniz gerekir.`
+            });
+        }
         const usedByGuests = db.prepare(
             'SELECT COUNT(*) as cnt FROM Guests WHERE CyprusCityID = ? OR TurkeyCityID = ?'
         ).get(cityId, cityId).cnt;
@@ -2720,7 +2665,7 @@ app.get('/api/venues', (req, res) => {
         const venues = db.prepare(`
             SELECT v.*, c.CityName 
             FROM Venues v 
-            LEFT JOIN Cities c ON v.CityID = c.CityID
+            LEFT JOIN LocationCities c ON v.CityID = c.LocationCityID
             ORDER BY v.VenueName ASC
         `).all();
         res.json(venues.map(v => ({
@@ -2758,7 +2703,7 @@ app.post('/api/venues', (req, res) => {
             VALUES (?, ?, ?, ?, ?, ?, ?, ?)
         `).run(VenueName.trim(), Number(CityID), ContactPerson ? ContactPerson.trim() : '', ContactPhone ? ContactPhone.trim() : '', InstagramLink ? InstagramLink.trim() : '', Notes ? Notes.trim() : '', GoogleMapsLink ? GoogleMapsLink.trim() : '', Abbreviation ? Abbreviation.trim() : '');
 
-        const cityName = db.prepare('SELECT CityName FROM Cities WHERE CityID = ?').get(CityID)?.CityName || '-';
+        const cityName = db.prepare('SELECT CityName FROM LocationCities WHERE LocationCityID = ?').get(Number(CityID))?.CityName || '-';
 
         res.status(201).json({
             VenueID: Number(info.lastInsertRowid),
@@ -2839,7 +2784,7 @@ app.get('/api/gigs', (req, res) => {
             SELECT g.*, v.VenueName, c.CityName 
             FROM Gigs g 
             LEFT JOIN Venues v ON g.VenueID = v.VenueID
-            LEFT JOIN Cities c ON v.CityID = c.CityID
+            LEFT JOIN LocationCities c ON v.CityID = c.LocationCityID
             ORDER BY g.GigDate DESC, g.GigID DESC
         `).all();
 
