@@ -831,6 +831,68 @@ const store = {
     _notify();
   },
 
+  updateLocationCity(id, data) {
+    const cid = Number(id);
+    const idx = _locationCities.findIndex(c => Number(c.LocationCityID) === cid);
+    if (idx !== -1) {
+      const country = _locationCities[idx].Country;
+      _locationCities[idx] = { ..._locationCities[idx], CityName: data.CityName };
+      _locationCities.sort((a, b) =>
+        (a.CityName || '').toLocaleLowerCase('tr-TR')
+          .localeCompare((b.CityName || '').toLocaleLowerCase('tr-TR'), 'tr')
+      );
+      _guests = _guests.map(g => {
+        if (country === 'CY' && Number(g.CyprusCityID) === cid) {
+          const nextCity = g.CyprusDistrictName ? `${data.CityName}\n${g.CyprusDistrictName}` : data.CityName;
+          return { ...g, CyprusCityName: data.CityName, City: nextCity };
+        }
+        if (country === 'TR' && Number(g.TurkeyCityID) === cid) {
+          const nextCityTR = g.TurkeyDistrictName ? `${data.CityName}\n${g.TurkeyDistrictName}` : data.CityName;
+          return { ...g, TurkeyCityName: data.CityName, CityTR: nextCityTR };
+        }
+        return g;
+      });
+    }
+    _notify();
+  },
+
+  removeLocationCity(id) {
+    const cid = Number(id);
+    _locationCities = _locationCities.filter(c => Number(c.LocationCityID) !== cid);
+    _locationDistricts = _locationDistricts.filter(d => Number(d.LocationCityID) !== cid);
+    _notify();
+  },
+
+  updateLocationDistrict(id, data) {
+    const did = Number(id);
+    const idx = _locationDistricts.findIndex(d => Number(d.LocationDistrictID) === did);
+    if (idx !== -1) {
+      _locationDistricts[idx] = { ..._locationDistricts[idx], DistrictName: data.DistrictName };
+      _locationDistricts.sort((a, b) =>
+        (a.DistrictName || '').toLocaleLowerCase('tr-TR')
+          .localeCompare((b.DistrictName || '').toLocaleLowerCase('tr-TR'), 'tr')
+      );
+      _guests = _guests.map(g => {
+        if (Number(g.CyprusDistrictID) === did) {
+          const nextCity = g.CyprusCityName ? `${g.CyprusCityName}\n${data.DistrictName}` : data.DistrictName;
+          return { ...g, CyprusDistrictName: data.DistrictName, City: nextCity };
+        }
+        if (Number(g.TurkeyDistrictID) === did) {
+          const nextCityTR = g.TurkeyCityName ? `${g.TurkeyCityName}\n${data.DistrictName}` : data.DistrictName;
+          return { ...g, TurkeyDistrictName: data.DistrictName, CityTR: nextCityTR };
+        }
+        return g;
+      });
+    }
+    _notify();
+  },
+
+  removeLocationDistrict(id) {
+    const did = Number(id);
+    _locationDistricts = _locationDistricts.filter(d => Number(d.LocationDistrictID) !== did);
+    _notify();
+  },
+
   // ── Misafir Davet & Geliş Sözü mutasyonları ──────────────────────────────
   markGuestInvited(guestId, invitedAtIso) {
     const id = Number(guestId);

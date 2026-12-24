@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { api } from '../api';
 import store from '../store';
+import { normalizeTrText } from '../utils/guestMeta';
 
 const cleanPhoneNumberForWhatsapp = (phone) => {
   if (!phone) return '';
@@ -61,13 +62,20 @@ const COLOR_PRESETS = [
 ];
 
 export default function Parameters() {
-  const [subTab, setSubTab] = useState('statuses'); // 'statuses', 'venues', 'cities', 'languages', 'schools', 'departments', 'songGenres', 'songCategories', 'songEmotions'
+  const [subTab, setSubTab] = useState('statuses'); // 'statuses', 'venues', 'cities', 'languages', 'schools', 'departments', 'locations', 'songGenres', 'songCategories', 'songEmotions'
   const [statuses, setStatuses] = useState([]);
   const [venues, setVenues] = useState([]);
   const [cities, setCities] = useState([]);
   const [languages, setLanguages] = useState([]);
   const [schools, setSchools] = useState([]);
   const [departments, setDepartments] = useState([]);
+  const [locationCities, setLocationCities] = useState([]);
+  const [locationDistricts, setLocationDistricts] = useState([]);
+  const [locCountry, setLocCountry] = useState('CY');
+  const [selectedLocCityId, setSelectedLocCityId] = useState(null);
+  const [locCitySearch, setLocCitySearch] = useState('');
+  const [locDistrictSearch, setLocDistrictSearch] = useState('');
+  const [locModal, setLocModal] = useState(null); // { mode: 'city'|'district', editing: item|null, value: '', country?, cityId? }
   const [songGenres, setSongGenres] = useState([]);
   const [songCategories, setSongCategories] = useState([]);
   const [songEmotions, setSongEmotions] = useState([]);
@@ -111,6 +119,8 @@ export default function Parameters() {
       setLanguages([...store.languages]);
       setSchools([...store.schools]);
       setDepartments([...store.departments]);
+      setLocationCities([...(store.locationCities || [])]);
+      setLocationDistricts([...(store.locationDistricts || [])]);
       setSongGenres([...store.songGenres]);
       setSongCategories([...store.songCategories]);
       setSongEmotions([...store.songEmotions]);
@@ -506,6 +516,90 @@ export default function Parameters() {
     }
   };
 
+  // Parametric Cyprus & Turkey Location Handlers
+  const openLocModal = (mode, editing = null) => {
+    if (mode === 'city') {
+      setLocModal({
+        mode: 'city',
+        editing,
+        country: editing ? editing.Country : locCountry,
+        value: editing ? editing.CityName : ''
+      });
+    } else {
+      const targetCityId = editing ? Number(editing.LocationCityID) : Number(selectedLocCityId);
+      if (!targetCityId) {
+        alert('Lütfen önce sol taraftan bir şehir seçin.');
+        return;
+      }
+      setLocModal({
+        mode: 'district',
+        editing,
+        cityId: targetCityId,
+        value: editing ? editing.DistrictName : ''
+      });
+    }
+  };
+
+  const handleLocModalSubmit = async (e) => {
+    e.preventDefault();
+    if (!locModal) return;
+    const val = (locModal.value || '').trim();
+    if (!val) {
+      alert('Ad alanı boş bırakılamaz.');
+      return;
+    }
+    try {
+      if (locModal.mode === 'city') {
+        if (locModal.editing) {
+          const updated = await api.updateLocationCity(locModal.editing.LocationCityID, { CityName: val });
+          store.updateLocationCity(locModal.editing.LocationCityID, updated);
+        } else {
+          const created = await api.createLocationCity({ Country: locModal.country, CityName: val });
+          store.addLocationCity(created);
+          setSelectedLocCityId(created.LocationCityID);
+        }
+      } else {
+        if (locModal.editing) {
+          const updated = await api.updateLocationDistrict(locModal.editing.LocationDistrictID, { DistrictName: val });
+          store.updateLocationDistrict(locModal.editing.LocationDistrictID, updated);
+        } else {
+          const created = await api.createLocationDistrict({ LocationCityID: locModal.cityId, DistrictName: val });
+          store.addLocationDistrict(created);
+        }
+      }
+      setLocModal(null);
+    } catch (err) {
+      alert(err.message);
+    }
+  };
+
+  const handleDeleteLocCity = async (city) => {
+    const distCount = locationDistricts.filter(d => Number(d.LocationCityID) === Number(city.LocationCityID)).length;
+    const msg = distCount > 0
+      ? `"${city.CityName}" şehrini ve bağlı ${distCount} ilçesini silmek istediğinize emin misiniz?`
+      : `"${city.CityName}" şehrini silmek istediğinize emin misiniz?`;
+    if (!window.confirm(msg)) return;
+    try {
+      await api.deleteLocationCity(city.LocationCityID);
+      store.removeLocationCity(city.LocationCityID);
+      if (Number(selectedLocCityId) === Number(city.LocationCityID)) {
+        setSelectedLocCityId(null);
+      }
+    } catch (err) {
+      alert(err.message);
+    }
+  };
+
+  const handleDeleteLocDistrict = async (dist) => {
+    if (!window.confirm(`"${dist.DistrictName}" ilçe / beldesini silmek istediğinize emin misiniz?`)) return;
+    try {
+      await api.deleteLocationDistrict(dist.LocationDistrictID);
+      store.removeLocationDistrict(dist.LocationDistrictID);
+    } catch (err) {
+      alert(err.message);
+    }
+  };
+
   return (
     <div className="tab-content active" style={{ animation: 'fadeIn 0.4s ease-out' }}>
       <div className="section-header">
@@ -576,6 +670,13 @@ export default function Parameters() {
           style={{ padding: '0.5rem 1.25rem', borderRadius: '10px', fontSize: '0.9rem' }}
         >
           🎓 Bölümler
+        </button>
+        <button
+          className={`btn ${subTab === 'locations' ? 'btn-primary' : 'btn-outline'}`}
+          onClick={() => setSubTab('locations')}
+          style={{ padding: '0.5rem 1.25rem', borderRadius: '10px', fontSize: '0.9rem' }}
+        >
+          🗺️ Misafir Şehir / İlçe
         </button>
       </div>
 
@@ -1256,6 +1357,260 @@ export default function Parameters() {
               <div className="modal-actions">
                 <button type="button" className="btn btn-outline" onClick={closeSimpleParam}>İptal</button>
                 <button type="submit" className="btn btn-primary">{simpleParamModal.editing ? 'Güncelle' : 'Kaydet'}</button>
+              </div>
+            </form>
+          </div>
+        </div>,
+        document.body
+      )}
+
+      {/* --- PARAMETRIC LOCATIONS (CYPRUS & TURKEY CITIES / DISTRICTS) VIEW --- */}
+      {subTab === 'locations' && (() => {
+        const cyCount = locationCities.filter(c => c.Country === 'CY').length;
+        const trCount = locationCities.filter(c => c.Country === 'TR').length;
+        const countryCities = locationCities.filter(c => c.Country === locCountry);
+        const cityQ = normalizeTrText(locCitySearch);
+        const filteredLocCities = cityQ
+          ? countryCities.filter(c => normalizeTrText(c.CityName).includes(cityQ))
+          : countryCities;
+
+        const activeCity = countryCities.find(c => Number(c.LocationCityID) === Number(selectedLocCityId)) || countryCities[0] || null;
+        const activeCityId = activeCity ? Number(activeCity.LocationCityID) : null;
+        const cityDistricts = activeCityId
+          ? locationDistricts.filter(d => Number(d.LocationCityID) === activeCityId)
+          : [];
+        const distQ = normalizeTrText(locDistrictSearch);
+        const filteredLocDistricts = distQ
+          ? cityDistricts.filter(d => normalizeTrText(d.DistrictName).includes(distQ))
+          : cityDistricts;
+
+        return (
+          <div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem', marginBottom: '1rem' }}>
+              <div style={{ display: 'inline-flex', borderRadius: '10px', overflow: 'hidden', border: '1px solid var(--border-strong)' }}>
+                <button
+                  type="button"
+                  onClick={() => { setLocCountry('CY'); setSelectedLocCityId(null); setLocCitySearch(''); setLocDistrictSearch(''); }}
+                  style={{
+                    padding: '0.5rem 1rem',
+                    border: 'none',
+                    cursor: 'pointer',
+                    fontWeight: 700,
+                    fontSize: '0.88rem',
+                    background: locCountry === 'CY' ? 'var(--primary)' : 'var(--surface)',
+                    color: locCountry === 'CY' ? '#fff' : 'var(--text-main)'
+                  }}
+                >
+                  🇨🇾 Kıbrıs ({cyCount})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setLocCountry('TR'); setSelectedLocCityId(null); setLocCitySearch(''); setLocDistrictSearch(''); }}
+                  style={{
+                    padding: '0.5rem 1rem',
+                    border: 'none',
+                    borderLeft: '1px solid var(--border-strong)',
+                    cursor: 'pointer',
+                    fontWeight: 700,
+                    fontSize: '0.88rem',
+                    background: locCountry === 'TR' ? 'var(--primary)' : 'var(--surface)',
+                    color: locCountry === 'TR' ? '#fff' : 'var(--text-main)'
+                  }}
+                >
+                  🇹🇷 Türkiye ({trCount})
+                </button>
+              </div>
+              <p style={{ margin: 0, fontSize: '0.88rem', color: 'var(--text-muted)' }}>
+                Misafir kayıtlarındaki Kıbrıs / Türkiye şehir ve ilçe listelerini ekleyin, düzenleyin veya silin.
+              </p>
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(310px, 1fr))', gap: '1rem', alignItems: 'start' }}>
+              {/* SOL: ŞEHİRLER */}
+              <div style={{ background: 'var(--surface)', border: '1px solid var(--border-strong)', borderRadius: '12px', overflow: 'hidden' }}>
+                <div style={{ padding: '0.75rem 0.9rem', background: 'var(--surface-muted)', borderBottom: '1px solid var(--border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' }}>
+                  <strong style={{ fontSize: '0.92rem' }}>
+                    {locCountry === 'CY' ? '🇨🇾 Kıbrıs Şehirleri' : '🇹🇷 Türkiye İlleri'} ({filteredLocCities.length})
+                  </strong>
+                  <button type="button" className="btn btn-primary btn-sm" onClick={() => openLocModal('city', null)}>
+                    + Yeni Şehir
+                  </button>
+                </div>
+                <div style={{ padding: '0.6rem 0.75rem', borderBottom: '1px solid var(--border)' }}>
+                  <input
+                    type="text"
+                    placeholder="Şehir ara..."
+                    value={locCitySearch}
+                    onChange={(e) => setLocCitySearch(e.target.value)}
+                    style={{ width: '100%', margin: 0, padding: '0.45rem 0.65rem', fontSize: '0.86rem' }}
+                  />
+                </div>
+                <div style={{ maxHeight: '480px', overflowY: 'auto' }}>
+                  {filteredLocCities.map(c => {
+                    const isSelected = activeCityId === Number(c.LocationCityID);
+                    const distCnt = locationDistricts.filter(d => Number(d.LocationCityID) === Number(c.LocationCityID)).length;
+                    const guestCnt = store.guests.filter(g =>
+                      locCountry === 'CY'
+                        ? Number(g.CyprusCityID) === Number(c.LocationCityID)
+                        : Number(g.TurkeyCityID) === Number(c.LocationCityID)
+                    ).length;
+                    return (
+                      <div
+                        key={c.LocationCityID}
+                        onClick={() => { setSelectedLocCityId(Number(c.LocationCityID)); setLocDistrictSearch(''); }}
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: '0.5rem',
+                          padding: '0.55rem 0.85rem',
+                          borderBottom: '1px solid var(--border-soft)',
+                          cursor: 'pointer',
+                          background: isSelected ? 'var(--primary-soft)' : 'transparent',
+                          borderLeft: isSelected ? '3px solid var(--primary)' : '3px solid transparent'
+                        }}
+                      >
+                        <div style={{ minWidth: 0, flex: 1 }}>
+                          <div style={{ fontWeight: isSelected ? 800 : 600, fontSize: '0.9rem', color: isSelected ? 'var(--primary-strong)' : 'var(--text-main)' }}>
+                            {c.CityName}
+                          </div>
+                          <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
+                            {distCnt} ilçe/belde • {guestCnt} misafir
+                          </div>
+                        </div>
+                        <div style={{ display: 'flex', gap: '0.3rem', flexShrink: 0 }} onClick={(e) => e.stopPropagation()}>
+                          <button type="button" className="btn btn-sm btn-outline" style={{ padding: '2px 7px', fontSize: '0.76rem' }} onClick={() => openLocModal('city', c)} title="Düzenle">
+                            ✏️
+                          </button>
+                          <button type="button" className="btn btn-sm btn-danger" style={{ padding: '2px 7px', fontSize: '0.76rem' }} onClick={() => handleDeleteLocCity(c)} title="Sil">
+                            🗑️
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                  {filteredLocCities.length === 0 && (
+                    <div style={{ padding: '1.5rem', textAlign: 'center', fontSize: '0.86rem', color: 'var(--text-muted)' }}>
+                      Şehir bulunamadı.
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* SAĞ: SEÇİLİ ŞEHRİN İLÇELERİ / BELDELERİ */}
+              <div style={{ background: 'var(--surface)', border: '1px solid var(--border-strong)', borderRadius: '12px', overflow: 'hidden' }}>
+                <div style={{ padding: '0.75rem 0.9rem', background: 'var(--surface-muted)', borderBottom: '1px solid var(--border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' }}>
+                  <strong style={{ fontSize: '0.92rem' }}>
+                    📍 {activeCity ? `${activeCity.CityName} — İlçeler / Beldeler (${filteredLocDistricts.length})` : 'İlçe / Beldeler'}
+                  </strong>
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    disabled={!activeCity}
+                    onClick={() => {
+                      if (activeCity) {
+                        setSelectedLocCityId(Number(activeCity.LocationCityID));
+                        setLocModal({ mode: 'district', editing: null, cityId: Number(activeCity.LocationCityID), value: '' });
+                      }
+                    }}
+                  >
+                    + Yeni İlçe
+                  </button>
+                </div>
+                <div style={{ padding: '0.6rem 0.75rem', borderBottom: '1px solid var(--border)' }}>
+                  <input
+                    type="text"
+                    placeholder="İlçe / belde ara..."
+                    value={locDistrictSearch}
+                    onChange={(e) => setLocDistrictSearch(e.target.value)}
+                    disabled={!activeCity}
+                    style={{ width: '100%', margin: 0, padding: '0.45rem 0.65rem', fontSize: '0.86rem' }}
+                  />
+                </div>
+                <div style={{ maxHeight: '480px', overflowY: 'auto' }}>
+                  {!activeCity ? (
+                    <div style={{ padding: '1.5rem', textAlign: 'center', fontSize: '0.86rem', color: 'var(--text-muted)' }}>
+                      İlçelerini görmek için soldan bir şehir seçin.
+                    </div>
+                  ) : filteredLocDistricts.length === 0 ? (
+                    <div style={{ padding: '1.5rem', textAlign: 'center', fontSize: '0.86rem', color: 'var(--text-muted)' }}>
+                      Bu şehir için kayıtlı ilçe / belde bulunamadı.
+                    </div>
+                  ) : (
+                    filteredLocDistricts.map(d => {
+                      const guestCnt = store.guests.filter(g =>
+                        locCountry === 'CY'
+                          ? Number(g.CyprusDistrictID) === Number(d.LocationDistrictID)
+                          : Number(g.TurkeyDistrictID) === Number(d.LocationDistrictID)
+                      ).length;
+                      return (
+                        <div
+                          key={d.LocationDistrictID}
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            gap: '0.5rem',
+                            padding: '0.5rem 0.85rem',
+                            borderBottom: '1px solid var(--border-soft)'
+                          }}
+                        >
+                          <div style={{ minWidth: 0, flex: 1 }}>
+                            <span style={{ fontWeight: 600, fontSize: '0.88rem' }}>{d.DistrictName}</span>
+                            {guestCnt > 0 && (
+                              <span style={{ marginLeft: '0.45rem', fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                                ({guestCnt} misafir)
+                              </span>
+                            )}
+                          </div>
+                          <div style={{ display: 'flex', gap: '0.3rem', flexShrink: 0 }}>
+                            <button type="button" className="btn btn-sm btn-outline" style={{ padding: '2px 7px', fontSize: '0.76rem' }} onClick={() => openLocModal('district', d)} title="Düzenle">
+                              ✏️
+                            </button>
+                            <button type="button" className="btn btn-sm btn-danger" style={{ padding: '2px 7px', fontSize: '0.76rem' }} onClick={() => handleDeleteLocDistrict(d)} title="Sil">
+                              🗑️
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* Parametric Location Add/Edit Modal */}
+      {locModal && createPortal(
+        <div className="modal-overlay" style={{ zIndex: 2150, display: 'flex', alignItems: 'center', justifyContent: 'center' }} onClick={() => setLocModal(null)}>
+          <div className="modal-content" style={{ maxWidth: '410px', width: '90%' }} onClick={e => e.stopPropagation()}>
+            <div className="modal-header">
+              <h2 style={{ fontSize: '1.08rem', margin: 0 }}>
+                {locModal.mode === 'city'
+                  ? (locModal.editing ? 'Şehri Düzenle' : `Yeni ${locModal.country === 'CY' ? 'Kıbrıs Şehri' : 'Türkiye İli'} Ekle`)
+                  : (locModal.editing ? 'İlçe / Beldeyi Düzenle' : 'Yeni İlçe / Belde Ekle')}
+              </h2>
+              <button type="button" className="close-btn" onClick={() => setLocModal(null)}>&times;</button>
+            </div>
+            <form onSubmit={handleLocModalSubmit}>
+              <div style={{ padding: '1rem' }}>
+                <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: 600 }}>
+                  {locModal.mode === 'city' ? 'Şehir / İl Adı' : 'İlçe / Belde Adı'}
+                </label>
+                <input
+                  type="text"
+                  value={locModal.value}
+                  onChange={e => setLocModal(prev => ({ ...prev, value: e.target.value }))}
+                  style={{ width: '100%', padding: '0.6rem', border: '1px solid var(--border-strong)', borderRadius: '8px', background: 'var(--surface)', color: 'var(--text)' }}
+                  autoFocus
+                  placeholder={locModal.mode === 'city' ? 'Şehir adını girin...' : 'İlçe / belde adını girin...'}
+                />
+              </div>
+              <div className="modal-actions">
+                <button type="button" className="btn btn-outline" onClick={() => setLocModal(null)}>İptal</button>
+                <button type="submit" className="btn btn-primary">{locModal.editing ? 'Güncelle' : 'Kaydet'}</button>
               </div>
             </form>
           </div>

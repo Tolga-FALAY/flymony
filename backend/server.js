@@ -2382,6 +2382,149 @@ app.post('/api/locations/districts', (req, res) => {
     }
 });
 
+app.put('/api/locations/cities/:id', (req, res) => {
+    try {
+        const cityId = Number(req.params.id);
+        const { CityName } = req.body;
+        if (!CityName || !CityName.trim()) {
+            return res.status(400).json({ error: 'Şehir adı boş olamaz!' });
+        }
+        const existingCity = db.prepare('SELECT * FROM LocationCities WHERE LocationCityID = ?').get(cityId);
+        if (!existingCity) {
+            return res.status(404).json({ error: 'Şehir bulunamadı.' });
+        }
+        const trimmed = CityName.trim();
+        const normalized = trimmed.toLocaleLowerCase('tr-TR');
+        const siblings = db.prepare('SELECT * FROM LocationCities WHERE Country = ? AND LocationCityID != ?').all(existingCity.Country, cityId);
+        if (siblings.some(c => (c.CityName || '').trim().toLocaleLowerCase('tr-TR') === normalized)) {
+            return res.status(400).json({ error: 'Bu şehir adı zaten tanımlı!' });
+        }
+
+        const tx = db.transaction(() => {
+            db.prepare('UPDATE LocationCities SET CityName = ? WHERE LocationCityID = ?').run(trimmed, cityId);
+            if (existingCity.Country === 'CY') {
+                const affected = db.prepare('SELECT GuestID, CyprusDistrictID FROM Guests WHERE CyprusCityID = ?').all(cityId);
+                const upd = db.prepare('UPDATE Guests SET City = ? WHERE GuestID = ?');
+                for (const g of affected) {
+                    const txt = resolveLocationText(cityId, g.CyprusDistrictID, trimmed);
+                    upd.run(txt, g.GuestID);
+                }
+            } else if (existingCity.Country === 'TR') {
+                const affected = db.prepare('SELECT GuestID, TurkeyDistrictID FROM Guests WHERE TurkeyCityID = ?').all(cityId);
+                const upd = db.prepare('UPDATE Guests SET CityTR = ? WHERE GuestID = ?');
+                for (const g of affected) {
+                    const txt = resolveLocationText(cityId, g.TurkeyDistrictID, trimmed);
+                    upd.run(txt, g.GuestID);
+                }
+            }
+        });
+        tx();
+
+        res.json({ LocationCityID: cityId, Country: existingCity.Country, CityName: trimmed });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+app.delete('/api/locations/cities/:id', (req, res) => {
+    try {
+        const cityId = Number(req.params.id);
+        const existingCity = db.prepare('SELECT * FROM LocationCities WHERE LocationCityID = ?').get(cityId);
+        if (!existingCity) {
+            return res.status(404).json({ error: 'Şehir bulunamadı.' });
+        }
+        const usedByGuests = db.prepare(
+            'SELECT COUNT(*) as cnt FROM Guests WHERE CyprusCityID = ? OR TurkeyCityID = ?'
+        ).get(cityId, cityId).cnt;
+        if (usedByGuests > 0) {
+            return res.status(400).json({
+                error: `Bu şehir ${usedByGuests} misafir kaydında kullanılıyor. Silmek için önce ilgili misafirlerdeki şehir seçimini değiştirmeniz gerekir.`
+            });
+        }
+        const usedDistrictGuests = db.prepare(`
+            SELECT COUNT(*) as cnt FROM Guests g
+            WHERE g.CyprusDistrictID IN (SELECT LocationDistrictID FROM LocationDistricts WHERE LocationCityID = ?)
+               OR g.TurkeyDistrictID IN (SELECT LocationDistrictID FROM LocationDistricts WHERE LocationCityID = ?)
+        `).get(cityId, cityId).cnt;
+        if (usedDistrictGuests > 0) {
+            return res.status(400).json({
+                error: `Bu şehre bağlı ilçeler ${usedDistrictGuests} misafir kaydında kullanılıyor. Silmek için önce ilgili misafirlerdeki ilçe seçimini değiştirmeniz gerekir.`
+            });
+        }
+        const tx = db.transaction(() => {
+            db.prepare('DELETE FROM LocationDistricts WHERE LocationCityID = ?').run(cityId);
+            db.prepare('DELETE FROM LocationCities WHERE LocationCityID = ?').run(cityId);
+        });
+        tx();
+        res.json({ message: 'Şehir ve bağlı ilçeleri silindi.', LocationCityID: cityId });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+app.put('/api/locations/districts/:id', (req, res) => {
+    try {
+        const distId = Number(req.params.id);
+        const { DistrictName } = req.body;
+        if (!DistrictName || !DistrictName.trim()) {
+            return res.status(400).json({ error: 'İlçe / belde adı boş olamaz!' });
+        }
+        const existingDist = db.prepare('SELECT * FROM LocationDistricts WHERE LocationDistrictID = ?').get(distId);
+        if (!existingDist) {
+            return res.status(404).json({ error: 'İlçe / belde bulunamadı.' });
+        }
+        const trimmed = DistrictName.trim();
+        const normalized = trimmed.toLocaleLowerCase('tr-TR');
+        const siblings = db.prepare('SELECT * FROM LocationDistricts WHERE LocationCityID = ? AND LocationDistrictID != ?').all(existingDist.LocationCityID, distId);
+        if (siblings.some(d => (d.DistrictName || '').trim().toLocaleLowerCase('tr-TR') === normalized)) {
+            return res.status(400).json({ error: 'Bu ilçe / belde adı bu şehirde zaten tanımlı!' });
+        }
+
+        const parentCity = db.prepare('SELECT * FROM LocationCities WHERE LocationCityID = ?').get(existingDist.LocationCityID);
+        const tx = db.transaction(() => {
+            db.prepare('UPDATE LocationDistricts SET DistrictName = ? WHERE LocationDistrictID = ?').run(trimmed, distId);
+            if (parentCity && parentCity.Country === 'CY') {
+                const affected = db.prepare('SELECT GuestID FROM Guests WHERE CyprusDistrictID = ?').all(distId);
+                const upd = db.prepare('UPDATE Guests SET City = ? WHERE GuestID = ?');
+                const txt = `${parentCity.CityName}\n${trimmed}`;
+                for (const g of affected) upd.run(txt, g.GuestID);
+            } else if (parentCity && parentCity.Country === 'TR') {
+                const affected = db.prepare('SELECT GuestID FROM Guests WHERE TurkeyDistrictID = ?').all(distId);
+                const upd = db.prepare('UPDATE Guests SET CityTR = ? WHERE GuestID = ?');
+                const txt = `${parentCity.CityName}\n${trimmed}`;
+                for (const g of affected) upd.run(txt, g.GuestID);
+            }
+        });
+        tx();
+
+        res.json({ LocationDistrictID: distId, LocationCityID: Number(existingDist.LocationCityID), DistrictName: trimmed });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+app.delete('/api/locations/districts/:id', (req, res) => {
+    try {
+        const distId = Number(req.params.id);
+        const existingDist = db.prepare('SELECT * FROM LocationDistricts WHERE LocationDistrictID = ?').get(distId);
+        if (!existingDist) {
+            return res.status(404).json({ error: 'İlçe / belde bulunamadı.' });
+        }
+        const usedByGuests = db.prepare(
+            'SELECT COUNT(*) as cnt FROM Guests WHERE CyprusDistrictID = ? OR TurkeyDistrictID = ?'
+        ).get(distId, distId).cnt;
+        if (usedByGuests > 0) {
+            return res.status(400).json({
+                error: `Bu ilçe / belde ${usedByGuests} misafir kaydında kullanılıyor. Silmek için önce ilgili misafirlerdeki ilçe seçimini değiştirmeniz gerekir.`
+            });
+        }
+        db.prepare('DELETE FROM LocationDistricts WHERE LocationDistrictID = ?').run(distId);
+        res.json({ message: 'İlçe / belde silindi.', LocationDistrictID: distId });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
 // Quick endpoint to mark or clear a guest's invited status
 app.post('/api/guests/:id/mark-invited', (req, res) => {
     try {

@@ -1654,9 +1654,20 @@ export default function Guests() {
           <div className="modal-content" style={{ maxWidth: '650px', maxHeight: '90vh', overflowY: 'auto' }}>
             <div className="modal-header">
               <h2>{editingGuest ? 'Misafir Düzenle' : 'Yeni Misafir Ekle'}</h2>
-              <button type="button" className="close-btn" onClick={handleRequestCloseModal}>&times;</button>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+                <button
+                  type="submit"
+                  form="guestEditForm"
+                  className="btn btn-primary btn-sm"
+                  style={{ padding: '0.38rem 0.9rem', fontSize: '0.85rem', fontWeight: 700 }}
+                  title="Değişiklikleri Kaydet"
+                >
+                  💾 Kaydet
+                </button>
+                <button type="button" className="close-btn" onClick={handleRequestCloseModal}>&times;</button>
+              </div>
             </div>
-            <form onSubmit={handleSubmit}>
+            <form id="guestEditForm" onSubmit={handleSubmit}>
               <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap', marginBottom: '0', alignItems: 'center' }}>
                 {/* 1. İsim / Soyad (Sol) */}
                 <div style={{ flex: '1 1 210px', minWidth: '180px' }}>

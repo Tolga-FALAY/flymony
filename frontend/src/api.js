@@ -256,6 +256,32 @@ export const api = {
     };
   },
 
+  updateLocationCity: async (id, data) => {
+    const res = await request(`/locations/cities/${id}`, 'PUT', data);
+    return {
+      LocationCityID: Number(res.LocationCityID),
+      Country: res.Country,
+      CityName: res.CityName
+    };
+  },
+
+  deleteLocationCity: async (id) => {
+    return request(`/locations/cities/${id}`, 'DELETE');
+  },
+
+  updateLocationDistrict: async (id, data) => {
+    const res = await request(`/locations/districts/${id}`, 'PUT', data);
+    return {
+      LocationDistrictID: Number(res.LocationDistrictID),
+      LocationCityID: Number(res.LocationCityID),
+      DistrictName: res.DistrictName
+    };
+  },
+
+  deleteLocationDistrict: async (id) => {
+    return request(`/locations/districts/${id}`, 'DELETE');
+  },
+
   // ========================
   // GUEST PROMISES (GELİŞ SÖZLERİ) API
   // ========================
